@@ -1,0 +1,316 @@
+package stt
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
+	"fmt"
+	"math"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"echoink/internal/audio"
+	"echoink/internal/core"
+)
+
+// Test ikilisi, whisper-cli'nin argüman ve çıktı biçimini taklit eden yardımcı
+// süreç olarak da çalışır. Bu testler gerçek motorun doğruluğunu göstermez.
+func TestMain(m *testing.M) {
+	mode := os.Getenv("ECHOINK_FAKE_WHISPER")
+	if mode == "" {
+		os.Exit(m.Run())
+	}
+	if len(os.Args) == 2 && os.Args[1] == "--help" {
+		os.Exit(0)
+	}
+	fakeWhisper(mode)
+}
+
+func fakeWhisper(mode string) {
+	var lang string
+	var files, outs []string
+	for i := 1; i < len(os.Args); i++ {
+		switch os.Args[i] {
+		case "-m":
+			i++
+			if _, err := os.Stat(os.Args[i]); err != nil || !isASCII(os.Args[i]) {
+				fmt.Fprintln(os.Stderr, "error: failed to open model")
+				os.Exit(3)
+			}
+		case "-l":
+			i++
+			lang = os.Args[i]
+		case "-f":
+			i++
+			files = append(files, os.Args[i])
+		case "-of":
+			i++
+			outs = append(outs, os.Args[i])
+		case "-t":
+			i++
+		case "-ng", "-oj":
+		default: // -tr dahil, beklenmeyen her seçenek hatadır
+			fmt.Fprintln(os.Stderr, "error: unknown argument:", os.Args[i])
+			os.Exit(1)
+		}
+	}
+	switch mode {
+	case "hang":
+		time.Sleep(time.Minute)
+	case "crash":
+		fmt.Fprintln(os.Stderr, "gizli transkript satırı\nerror: failed to initialize whisper context\ngizli son satır")
+		os.Exit(3)
+	case "silent-fail":
+		fmt.Fprintln(os.Stderr, "error: failed to read audio file")
+		os.Exit(0)
+	}
+	text, translate := `{"offsets":{"from":0,"to":900},"text":" Işık açık,"},{"offsets":{"from":900,"to":1500},"text":" çağrı bitti."}`, "false"
+	switch mode {
+	case "blank":
+		text = `{"offsets":{"from":0,"to":900},"text":" [BLANK_AUDIO]"}`
+	case "translate":
+		translate = "true"
+	}
+	time.Sleep(200 * time.Millisecond) // model yükleme
+	for i := range files {
+		if _, err := audio.ReadWAV(files[i]); err != nil {
+			os.Exit(4)
+		}
+		if mode == "varies" && i == 1 {
+			text = `{"offsets":{"from":0,"to":900},"text":" Başka metin."}`
+		}
+		time.Sleep(30 * time.Millisecond)
+		os.WriteFile(outs[i]+".json", []byte(`{"params":{"translate":`+translate+`},"result":{"language":"`+lang+`"},"transcription":[`+text+`]}`), 0o600)
+	}
+	// Gerçek motor (b5907) süre satırlarını çağrı başına değil, sonda bir kez yazar.
+	fmt.Fprintln(os.Stderr, "whisper_print_timings:     load time =   123.50 ms")
+	os.Exit(0)
+}
+
+func sum(b []byte) string { s := sha256.Sum256(b); return hex.EncodeToString(s[:]) }
+
+func modelBytes(vocab uint32) []byte {
+	b := binary.LittleEndian.AppendUint32(nil, ggmlMagic)
+	return append(binary.LittleEndian.AppendUint32(b, vocab), "gövde"...)
+}
+
+func setup(t *testing.T, mode string) *Whisper {
+	t.Helper()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(exe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	home := filepath.Join(t.TempDir(), "Işıl Öğün")
+	w, err := NewWhisper(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.Manifest = Manifest{}
+	w.Manifest.Engine.Files = []File{{Path: "fake.exe", SHA256: sum(data)}}
+	write(t, filepath.Join(w.EngineDir, "fake.exe"), data)
+	for name, vocab := range map[string]uint32{"tiny": 51865, "tiny.en": 51864} {
+		b := modelBytes(vocab)
+		write(t, filepath.Join(w.ModelDir, name+".bin"), b)
+		w.Manifest.Models.Files = append(w.Manifest.Models.Files, Model{name, File{name + ".bin", sum(b)}})
+	}
+	t.Setenv("ECHOINK_FAKE_WHISPER", mode)
+	return w
+}
+
+func write(t *testing.T, path string, data []byte) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, data, 0o700); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func request() Request {
+	s := make([]float32, audio.SampleRate)
+	for i := range s {
+		s[i] = float32(0.5 * math.Sin(float64(i)/10))
+	}
+	return Request{Audio: audio.Clip{Samples: s}, Model: "tiny", Language: "tr", Threads: 2, Runs: 1, Timeout: 30 * time.Second}
+}
+
+func assertTempEmpty(t *testing.T, w *Whisper) {
+	t.Helper()
+	if e, _ := os.ReadDir(w.TempDir); len(e) != 0 {
+		t.Errorf("geçici dosya kaldı: %v", e)
+	}
+}
+
+func TestTranscribe(t *testing.T) {
+	w := setup(t, "ok")
+	if h := w.Health(context.Background()); !h.Ready {
+		t.Fatalf("motor hazır değil: %s", h.Detail)
+	}
+	req := request()
+	req.Runs = 3
+	res, err := w.Transcribe(context.Background(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Transcript.Text != "Işık açık, çağrı bitti." || res.Transcript.Language != "tr" || len(res.Transcript.Segments) != 2 {
+		t.Errorf("transkript = %+v", res.Transcript)
+	}
+	if res.Load != 123500*time.Microsecond || res.PeakRAM == 0 {
+		t.Errorf("yükleme %v, bellek %d", res.Load, res.PeakRAM)
+	}
+	if len(res.Runs) != 3 {
+		t.Fatalf("çalıştırma sayısı %d", len(res.Runs))
+	}
+	var total time.Duration
+	for i, d := range res.Runs {
+		if d < 15*time.Millisecond {
+			t.Errorf("çalıştırma %d = %v", i, d)
+		}
+		total += d
+	}
+	if res.Runs[0] < 200*time.Millisecond || total > res.Total {
+		t.Errorf("soğuk çağrı yüklemeyi içermeli, toplam süreyi aşmamalı: %v (toplam %v)", res.Runs, res.Total)
+	}
+	if res.TextVaries {
+		t.Error("aynı metinler farklı sayıldı")
+	}
+	assertTempEmpty(t, w)
+}
+
+func TestTranscribeReportsDifferentTexts(t *testing.T) {
+	w := setup(t, "varies")
+	req := request()
+	req.Runs = 2
+	res, err := w.Transcribe(context.Background(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.TextVaries || res.Transcript.Text != "Işık açık, çağrı bitti." {
+		t.Errorf("sonuç = %+v", res)
+	}
+}
+
+func TestUnlistedDLLBlocksEngine(t *testing.T) {
+	w := setup(t, "ok")
+	write(t, filepath.Join(w.EngineDir, "ggml-yabanci.DLL"), []byte("x"))
+	if h := w.Health(context.Background()); h.Ready || !strings.Contains(h.Detail, "ggml-yabanci") {
+		t.Errorf("health = %+v", h)
+	}
+}
+
+func TestTranscribeEngineFailures(t *testing.T) {
+	for mode, want := range map[string]core.Kind{
+		"crash": core.KindEngine, "silent-fail": core.KindEngine,
+		"translate": core.KindEngine, "blank": core.KindInput,
+	} {
+		t.Run(mode, func(t *testing.T) {
+			w := setup(t, mode)
+			_, err := w.Transcribe(context.Background(), request())
+			if core.KindOf(err) != want {
+				t.Fatalf("err = %v (%s)", err, core.KindOf(err))
+			}
+			if strings.Contains(err.Error(), "gizli") {
+				t.Errorf("hata iletisine transkript karıştı: %v", err)
+			}
+			if mode == "crash" && !strings.Contains(err.Error(), "failed to initialize") {
+				t.Errorf("motorun nedeni kayboldu: %v", err)
+			}
+			assertTempEmpty(t, w)
+		})
+	}
+}
+
+func TestTranscribeCancelAndTimeout(t *testing.T) {
+	w := setup(t, "hang")
+	req := request()
+	req.Timeout = 300 * time.Millisecond
+	if _, err := w.Transcribe(context.Background(), req); core.KindOf(err) != core.KindTimeout {
+		t.Errorf("zaman aşımı: %v", err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	time.AfterFunc(300*time.Millisecond, cancel)
+	if _, err := w.Transcribe(ctx, request()); core.KindOf(err) != core.KindCanceled {
+		t.Errorf("iptal: %v", err)
+	}
+	assertTempEmpty(t, w)
+}
+
+func TestTranscribeRejectsBadModelsAndRequests(t *testing.T) {
+	w := setup(t, "ok")
+	model := filepath.Join(w.ModelDir, "tiny.bin")
+	try := func(name string, want core.Kind, change func(*Request)) {
+		t.Helper()
+		req := request()
+		change(&req)
+		if _, err := w.Transcribe(context.Background(), req); core.KindOf(err) != want {
+			t.Errorf("%s: err = %v (%s), beklenen %s", name, err, core.KindOf(err), want)
+		}
+	}
+	try(".en modeli", core.KindNotReady, func(r *Request) { r.Model = "tiny.en" })
+	try("listede olmayan model", core.KindNotReady, func(r *Request) { r.Model = "large" })
+	try("desteklenmeyen dil", core.KindUsage, func(r *Request) { r.Language = "de" })
+	try("sıfır iş parçacığı", core.KindUsage, func(r *Request) { r.Threads = 0 })
+	try("sessiz ses", core.KindInput, func(r *Request) { r.Audio.Samples = make([]float32, 16000) })
+
+	write(t, model, append(modelBytes(51865), 'x'))
+	try("değişmiş model", core.KindNotReady, func(*Request) {})
+	write(t, model, []byte("<html>indirme hatası</html>"))
+	try("model olmayan dosya", core.KindNotReady, func(*Request) {})
+	os.Remove(model)
+	try("eksik model", core.KindNotReady, func(*Request) {})
+}
+
+func TestModifiedEngineIsNotStarted(t *testing.T) {
+	w := setup(t, "ok")
+	write(t, w.exe(), []byte("başka program"))
+	if h := w.Health(context.Background()); h.Ready || !strings.Contains(h.Detail, "SHA-256") {
+		t.Errorf("health = %+v", h)
+	}
+	if _, err := w.Transcribe(context.Background(), request()); core.KindOf(err) != core.KindNotReady {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func TestASCIIPathLinksModelOutsideHome(t *testing.T) {
+	root := t.TempDir()
+	dir, target := filepath.Join(root, "is"), filepath.Join(root, "Çöğ", "m.bin")
+	write(t, target, []byte("model"))
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	p, err := asciiPath(dir, target)
+	if err != nil || !isASCII(p) {
+		t.Fatalf("yol = %q, err = %v", p, err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, p)); string(b) != "model" {
+		t.Errorf("içerik = %q", b)
+	}
+}
+
+func TestDefaultManifestIsWellFormed(t *testing.T) {
+	m, err := DefaultManifest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := append([]File{}, m.Engine.Files...)
+	for _, x := range m.Models.Files {
+		if strings.Contains(x.Path, ".en") {
+			t.Errorf("İngilizce model sabitlenmiş: %s", x.Path)
+		}
+		files = append(files, x.File)
+	}
+	for _, f := range files {
+		if b, err := hex.DecodeString(f.SHA256); err != nil || len(b) != 32 || !filepath.IsLocal(f.Path) {
+			t.Errorf("geçersiz kayıt: %+v", f)
+		}
+	}
+}

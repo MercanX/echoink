@@ -1,6 +1,6 @@
 # Motorlar: araştırma ve kaynaklar
 
-Araştırma tarihi: 2026-12-25. Echoink üzerinde ölçüm yapılmadı.
+Araştırma tarihi: 2026-12-25. Echoink ölçümleri: [Lab](../lab.md#stt-ölçümü-2026-12-26). Sabitlenen sürümler: [karar kaydı](../project-decisions.md).
 
 ## Whisper.cpp
 

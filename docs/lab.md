@@ -1,6 +1,6 @@
 # Echoink Lab
 
-Durum: planlanan tasarım; henüz uygulanmadı.
+Durum: ortam, STT ve rapor bölümleri [CLI](architecture/cli.md) olarak yazıldı (GPU seçimi yok, yalnız CPU); dokuz model tek İngilizce örnekle ölçüldü ([sonuçlar](#stt-ölçümü-2026-12-26)), Türkçe ölçüm NOT RUN. TTS, metin aktarımı ve ekranlar planlı.
 
 Lab, üretim arayüzünden ayrı ve deneysel bir modüldür. Amacı tahmin yürütmek değil, onaylı motorları gerçek Windows ortamında ölçmektir. Sahte veri veya başarılıymış gibi çalışan simülasyon kullanma.
 
@@ -39,3 +39,27 @@ Lab, üretim arayüzünden ayrı ve deneysel bir modüldür. Amacı tahmin yür�
 Her deneyin kimliği, tarih/saat, donanım, işletim sistemi, motor/model revizyonu, parametreler, giriş uzunluğu, çıktı ve durum kaydedilir. Aynı girişle farklı motor ayarları karşılaştırılır. Uygun olduğunda tekrarlı çalıştırma yapılır; soğuk/sıcak ölçümleri karıştırılmaz. Ölçülmeyen veri “NOT RUN”, araç tarafından sağlanamayan veri “N/A” olur. Her sonuç gerçek çıktıyla ilişkilendirilir.
 
 İlk Lab için hız ve RAM konusunda rastgele kabul eşikleri koyma. Proje sahibi kendi bilgisayarında elde edilen sonuçları gördükten sonra kabul sınırlarını belirler.
+
+## STT ölçümü (2026-12-26)
+
+Koşullar:
+- Ses: whisper.cpp'nin resmî `jfk.wav` örneği, İngilizce, 11 sn. Tek örnektir; Türkçe doğruluk veya model önerisi çıkarılamaz.
+- Ortam: Windows 10 22H2 (19045), Ryzen 5 3500 (6 çekirdek), 16 GB RAM; whisper.cpp v1.9.6 (derleme b5907), yalnız CPU, 4 iş parçacığı.
+- Tekrar: model başına tek süreçte 1 soğuk + 4 sıcak çağrı (`lab stt --lang en --runs 5 --threads 4`), tek koşu.
+- "Soğuk" yeni süreç ve model yüklemesidir; disk önbelleği temizlenmedi. Soğuk süre yüklemeyi içerir. Tepe RAM ve CPU süresi beş çağrının tamamına aittir.
+- RTF = süre / ses süresi; tabloda sıcak çağrılar için verildi.
+
+| Model | Soğuk ms | Sıcak ms (en az–en çok) | Sıcak RTF | Model yükleme ms | Toplam ms | Tepe RAM MB | CPU ms |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| tiny | 703,2 | 534,9–553,6 | 0,049–0,050 | 91,7 | 2895,3 | 192,6 | 11171,9 |
+| tiny-q5_1 | 801,6 | 675,1–768,3 | 0,061–0,070 | 57,6 | 3666,7 | 149,6 | 13906,2 |
+| tiny-q8_0 | 686,2 | 541,2–548,0 | 0,049–0,050 | 73,2 | 2887,8 | 160,9 | 11281,2 |
+| base | 1234,9 | 994,6–1012,7 | 0,090–0,092 | 153,6 | 5285,9 | 300,4 | 20203,1 |
+| base-q5_1 | 1454,8 | 1296,9–1316,8 | 0,118–0,120 | 80,7 | 6698,4 | 216,8 | 26046,9 |
+| base-q8_0 | 1268,2 | 1111,8–1153,9 | 0,101–0,105 | 96,4 | 5809,5 | 237,5 | 21562,5 |
+| small | 4126,6 | 3246,6–3607,5 | 0,295–0,328 | 424,4 | 18080,0 | 767,6 | 66218,8 |
+| small-q5_1 | 6024,5 | 4440,9–4902,1 | 0,404–0,446 | 186,1 | 24552,0 | 484,4 | 87281,2 |
+| small-q8_0 | 3732,0 | 3325,9–3500,5 | 0,302–0,318 | 235,9 | 17401,3 | 555,6 | 66656,2 |
+
+- WER/CER: NOT RUN (referans metin verilmedi). VRAM: N/A.
+- Bulgu: konuşma içermeyen hafif gürültüde (5 sn, genlik 0,005) motor "[Bell]" metnini üretti. Sessizlik denetimi yalnız 0,001 eşiğinin altını reddeder; eşik gerçek mikrofon kayıtlarıyla değerlendirilecek.

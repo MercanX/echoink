@@ -3,8 +3,8 @@
 Windows için yerel konuşma-yazı (STT), yazı-ses (TTS) ve izinli ses klonlama uygulaması. Ana dil Go; motorlar whisper.cpp ve Chatterbox (çok dilli).
 
 ## Mevcut durum
-- Belgeler ve klasör iskeleti hazır; kod, `go.mod` ve test yok.
-- Sıradaki görev: ECH-001 (proje sahibinin başlatma onayı bekleniyor).
+- ECH-001 bitti: Go çekirdek, `doctor` ve Lab iskeleti çalışıyor.
+- ECH-002 sürüyor: whisper.cpp ve dokuz model gerçek motorla çalışıyor ve ölçüldü; Türkçe doğruluk ve gerçek mikrofon NOT RUN.
 
 "Devam" denince önce [docs/session-last.md](docs/session-last.md) okunur.
 
@@ -34,6 +34,18 @@ Windows için yerel konuşma-yazı (STT), yazı-ses (TTS) ve izinli ses klonlama
 - Yeni bağımlılığın gerekçesi, sürümü ve lisansı karar kaydına yazılır.
 - Kanıtlanmış bulgu ile tahmin ve öneri ayrı yazılır; çalıştırılmayan kontroller raporda belirtilir.
 - Görevler proje sahibinin onayıyla başlar; her görev tek ve açık kapsamla yürütülür. Yayınlama ayrıca yetki ister.
+- Çalışma tercihi: işler küçük parçalara bölünmez, büyük ve bütün görevler halinde verilir; ayrı kontrol ve test görevi her işte değil yalnız önemli veya riskli işlerde açılır; kontrolde çıkan küçük eksikler sonraki görevle birlikte verilir; güvenliği etkileyen veya sonraki işi engelleyen hata bekletilmez. Geliştiricinin kendi testlerini çalıştırması bundan bağımsız olarak sürer.
 
 ## Doğrulama
-Henüz komut yok; ECH-001 ile eklenecek.
+```powershell
+go build -o bin/echoink.exe ./cmd/echoink
+go vet ./...
+go test ./...
+```
+
+Testler mikrofonu açmaz; motor yerine taklit süreç kullanır, gerçek whisper.cpp sonucu sayılmaz.
+
+Kurulu motorla isteğe bağlı test (konuşma içeren bir WAV gerekir; verilmezse atlanır):
+```powershell
+go test -count=1 -run TestRealEngine -v ./internal/stt -args -real-wav "C:\yol\konusma.wav"
+```

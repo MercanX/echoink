@@ -3,3 +3,5 @@
 ## Yayınlanmadı
 - 2026-12-26: Belge düzeni, ECH-001 – ECH-008 görev dosyaları, boş klasör iskeleti ve `.gitignore` oluşturuldu; git deposu GitHub adresine bağlandı. Uygulama kodu yok.
 - 2026-12-26: `Echoink-PROJECT.md` içeriği `docs/` altındaki konu belgelerine taşındı ve dosya kaldırıldı.
+- 2026-12-26: Go çekirdek, `echoink doctor`, `lab stt` ve `lab export` komutları eklendi (ECH-001). whisper.cpp adapter'ı, WAV ve mikrofon girdisi, WER/CER yazıldı (ECH-002 sürüyor).
+- 2026-12-26: whisper.cpp v1.9.6 (derleme b5907) ve dokuz model SHA-256 ile sabitlendi, gerçek motorla denendi ve ölçüldü. Motor klasöründe listede olmayan DLL reddediliyor; tekrarlar farklı metin üretirse bildiriliyor.

@@ -1,0 +1,37 @@
+{
+  "engine": {
+    "version": "v1.9.6 (derleme b5907)",
+    "source": "https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-x64.zip",
+    "license": "MIT",
+    "files": [
+      {"path": "whisper-cli.exe", "sha256": "5d6dfed3346283b7deda6059540903c9fcffb438bdb9691dbbef8703215e74ab"},
+      {"path": "whisper.dll", "sha256": "9b97c86cc0980bf630c673916b2ab7a3f8f591bc8ed59361210d21d111b61e79"},
+      {"path": "ggml.dll", "sha256": "854b3c776bf7b5dfe12dc64206a81fece241582d49adff87346b934e1f006361"},
+      {"path": "ggml-base.dll", "sha256": "8d39c07aa87336605b9f635a620dca54717a05ee469a0a8360a98548c13f79f0"},
+      {"path": "ggml-cpu-alderlake.dll", "sha256": "ad8f82b0844638d32ae3430164253c2959c6ced3df91dfe537bf4a4659a78192"},
+      {"path": "ggml-cpu-cannonlake.dll", "sha256": "ee77279108cabd969f343d59e1b276cd4865e253fd9a95ff2964a3ffc8deb1e1"},
+      {"path": "ggml-cpu-cascadelake.dll", "sha256": "5fc36128c3fd4bdd9695a15a6fb107f0ddae8dfdfff5ebeb2c164cb86fab6c44"},
+      {"path": "ggml-cpu-haswell.dll", "sha256": "4f73242546d21ac9d969d7f0b65b59425b6735f200a282217e4bcdb1241b7412"},
+      {"path": "ggml-cpu-icelake.dll", "sha256": "0c81fb0c1eb667d16704db6769746452204765948e0acccf5a4ac0c24d48de87"},
+      {"path": "ggml-cpu-sandybridge.dll", "sha256": "7359322839c10611644a5f4905ae2bf94727f0d75199f7952c0156bbc07428a4"},
+      {"path": "ggml-cpu-skylakex.dll", "sha256": "1677c24c9dfc47e78af1a23151c39d7275198bc6195c6d3c6b303ab845527d48"},
+      {"path": "ggml-cpu-sse42.dll", "sha256": "12750ca1f363f89aac65897eec07e263f529fd4935d0ee12922663c7904b95e2"},
+      {"path": "ggml-cpu-x64.dll", "sha256": "c693e520294a5c4c664676d32a5adbd4dd4afc737abd7f722299833d46807ad1"}
+    ]
+  },
+  "models": {
+    "source": "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/",
+    "license": "MIT",
+    "files": [
+      {"name": "tiny", "path": "ggml-tiny.bin", "sha256": "be07e048e1e599ad46341c8d2a135645097a538221678b7acdd1b1919c6e1b21"},
+      {"name": "tiny-q5_1", "path": "ggml-tiny-q5_1.bin", "sha256": "818710568da3ca15689e31a743197b520007872ff9576237bda97bd1b469c3d7"},
+      {"name": "tiny-q8_0", "path": "ggml-tiny-q8_0.bin", "sha256": "c2085835d3f50733e2ff6e4b41ae8a2b8d8110461e18821b09a15c40c42d1cca"},
+      {"name": "base", "path": "ggml-base.bin", "sha256": "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe"},
+      {"name": "base-q5_1", "path": "ggml-base-q5_1.bin", "sha256": "422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898"},
+      {"name": "base-q8_0", "path": "ggml-base-q8_0.bin", "sha256": "c577b9a86e7e048a0b7eada054f4dd79a56bbfa911fbdacf900ac5b567cbb7d9"},
+      {"name": "small", "path": "ggml-small.bin", "sha256": "1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b"},
+      {"name": "small-q5_1", "path": "ggml-small-q5_1.bin", "sha256": "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb"},
+      {"name": "small-q8_0", "path": "ggml-small-q8_0.bin", "sha256": "49c8fb02b65e6049d5fa6c04f81f53b867b5ec9540406812c643f177317f779f"}
+    ]
+  }
+}
