@@ -1,0 +1,47 @@
+# Derleme çıktıları
+/dist/
+/.dist/
+/bin/
+*.exe
+*.test
+*.out
+
+# Motorlar, çalışma ortamları ve modeller (büyük dosyalar, depoya girmez)
+/engines/
+/runtimes/
+/models/
+*.gguf
+*.safetensors
+*.pt
+*.pth
+ggml-*.bin
+
+# Kişisel veri: ses kayıtları, profiller, çıktılar, ölçümler, günlükler
+/voices/
+/output/
+/lab-data/
+/logs/
+/temp/
+*.wav
+*.mp3
+*.flac
+*.m4a
+*.ogg
+*.log
+
+# Python worker
+.venv/
+venv/
+__pycache__/
+*.pyc
+
+# Gizli dosyalar
+.env
+.env.*
+*.pem
+*.key
+
+# Editör ve sistem
+.vscode/
+.idea/
+Thumbs.db
