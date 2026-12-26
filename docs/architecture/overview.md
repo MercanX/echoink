@@ -1,6 +1,6 @@
 # Mimari
 
-Durum: planlanan tasarım; henüz uygulanmadı.
+Durum: hedef tasarım; kısmen uygulandı. Hangi bölümün yazıldığı [sistem haritasındadır](../system-map.md).
 
 Önerilen modüler yapı:
 
