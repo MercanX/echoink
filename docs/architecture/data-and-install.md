@@ -1,6 +1,17 @@
 # Veriler, kurulum ve dağıtım
 
-Durum: planlanan tasarım; henüz uygulanmadı.
+Durum: uygulama `engines/`, `models/`, `runtimes/`, `config/`, `voices/`, `output/`, `lab/` ve `temp/` dizinlerini kullanıyor. Kurulum, güncelleme, kaldırma ve çevrimdışı kit betikleri yazıldı ([packaging](../../packaging/README.md), geçici seçim) ama **hiçbiri çalıştırılmadı**; temiz makinede kurulum denenmedi. Lisans durumu: [envanter](../licenses.md).
+
+Program dosyaları veriden ayrı tutulur (`%LOCALAPPDATA%\Programs\Echoink`): güncelleme ve kaldırma veri klasörüne dokunmaz. Silme, kurulum kaydındaki (`install-manifest.json`, `config/installed-components.json`) dosyalarla sınırlıdır.
+
+Kurulum kuralları (betiklerde yazılı, denenmedi):
+
+- Program ve Chatterbox çalıştırıcısı yan klasörde hazırlanıp doğrulandıktan sonra ad değiştirerek yerine geçer; yarıda kalan güncellemede eski sürüm geri alınır. Neden: eski ve yeni paketlerin karışmaması. Çalıştırıcı için güncelleme sırasında ek disk gerekir.
+- `runtimes/chatterbox/python` ve `site-packages` içindeki `echoink-pin.txt`, Python ZIP'i ve kilit dosyalarının özetini tutar. İşaretsiz (elle kurulmuş) klasör silinmez; yalnız `-ReplaceManual` ile yedeklenip değiştirilir.
+- Kurulumun koymadığı farklı motor veya model dosyası üzerine yazılmadan yedeklenir.
+- Kitteki her dosya `SHA256SUMS.txt` içinde olmalıdır. Liste imzasızdır: bozulmayı yakalar, kasıtlı değiştirmeyi yakalamaz.
+
+Ayarlar settings.lock ile sırayla yazılır. settings reset eski dosyayı config\settings-<kimlik>.bak olarak saklar. Açılışta 24 saatten eski temp\stt-* ve 1 saatten eski voices\.tmp-* kalıntıları silinir.
 
 ## Yerel dizinler — taslak
 

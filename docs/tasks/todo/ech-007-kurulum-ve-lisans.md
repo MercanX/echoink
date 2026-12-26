@@ -14,3 +14,9 @@
 
 ## Çıkış koşulu
 Temiz Windows ortamında yeniden üretilebilir kurulum yapılabiliyor.
+
+## Ara durum (2026-12-26)
+Maddeler denenmediği için işaretlenmedi.
+- Yazıldı, NOT RUN: [packaging](../../../packaging/README.md) betikleri (geçici yöntem: ZIP + PowerShell). Okuyarak yapılan incelemenin bulguları düzeltildi.
+- [Lisans envanteri](../../licenses.md) web okumasıyla dolduruldu; doğrulanmayan satırlar açık, bu yüzden paket ve kit yalnız kendi bilgisayarında kullanım için.
+- Kalan: proje sahibinin [deneme planı](../../../packaging/README.md#deneme-planı); temiz Windows'ta kurulum ve VC++ gereksinimi; kitle internetsiz kurulum; açık lisans satırları; Echoink'in kendi lisansı.
