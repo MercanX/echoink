@@ -37,7 +37,7 @@ type event struct {
 	Sent     bool  // metin hedefe gönderildi
 	SendErr  error // gönderilmedi; metin Text'te
 	ClipLost bool
-	Warnings []string
+	Notices  []core.Notice
 }
 
 type sttService interface {
@@ -62,8 +62,8 @@ type dictation struct {
 }
 
 // start kaydı başlatır; süren iş varsa false döner. target nil ise metin yalnız
-// önizlemeye gider.
-func (d *dictation) start(target *winint.Target) bool {
+// önizlemeye gider. translate metni İngilizce ister ve kayıt boyunca değişmez.
+func (d *dictation) start(target *winint.Target, translate bool) bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.closed || d.state != idle {
@@ -75,7 +75,7 @@ func (d *dictation) start(target *winint.Target) bool {
 	go func() {
 		defer d.wg.Done()
 		defer cancel()
-		ev := d.run(ctx, d.stopCh, target)
+		ev := d.run(ctx, d.stopCh, target, translate)
 		d.set(idle)
 		d.notify(ev)
 	}()
@@ -93,9 +93,9 @@ func (d *dictation) enter(s state) {
 	d.notify(event{State: s})
 }
 
-func (d *dictation) run(ctx context.Context, stop <-chan struct{}, target *winint.Target) event {
+func (d *dictation) run(ctx context.Context, stop <-chan struct{}, target *winint.Target, translate bool) event {
 	d.notify(event{State: preparing})
-	if err := d.stt.CheckSTT(ctx, app.STTRequest{}); err != nil {
+	if err := d.stt.CheckSTT(ctx, app.STTRequest{Translate: translate}); err != nil {
 		return event{Err: err}
 	}
 	select {
@@ -112,11 +112,11 @@ func (d *dictation) run(ctx context.Context, stop <-chan struct{}, target *winin
 		return event{Err: err}
 	}
 	d.enter(transcribing)
-	res, err := d.stt.Transcribe(ctx, app.STTRequest{Audio: clip})
+	res, err := d.stt.Transcribe(ctx, app.STTRequest{Audio: clip, Translate: translate})
 	if err != nil {
 		return event{Err: err}
 	}
-	ev := event{Text: strings.TrimSpace(res.Transcript.Text), Warnings: res.Warnings}
+	ev := event{Text: strings.TrimSpace(res.Transcript.Text), Notices: res.Notices}
 	if target != nil {
 		restored, err := d.send(ctx, *target, ev.Text)
 		ev.Sent, ev.SendErr, ev.ClipLost = err == nil, err, !restored

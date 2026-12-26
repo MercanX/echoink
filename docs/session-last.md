@@ -11,7 +11,12 @@ Uygulama gerçek motor, mikrofon ve kısayolla henüz denenmedi. Sonuçlar [ECH-
 7. Kelimeler sayfasına bir İngilizce terim ve bir Türkçe harfli kelime yazıp kaydedin; ikincinin motora verilmeyeceği söylenmeli.
 8. Seslendir sayfasında kısa bir metni seslendirip çalın.
 9. Ses profilleri → "Örnek kaydet": kendi sesinizle 15–20 saniye konuşup bitirin. İzin beyanını işaretlemeden eklemeyi deneyin (reddedilmeli), sonra işaretleyip ekleyin ve bu sesle seslendirin.
-10. Tepsi simgesinden çıkın; Görev Yöneticisi'nde `whisper-cli` veya Echoink'in başlattığı `python` kalmamalı.
+10. Ayarlar'da mikrofonunuzu seçip kaydedin ve kısa bir dikte yapın. Mümkünse mikrofonu çıkarıp yeniden deneyin: hata görünmeli, başka mikrofona geçilmemeli.
+11. Yazdır sayfasında "İngilizceye çevir" işaretini açın; ipucunda kısayolu da etkilediği yazmalı. Düğmeyle ve kısayolla Türkçe konuşun, sonra işareti kapatın.
+12. Modeller sayfasında kurulu olmayan bir model varsa seçin. İndirme siz "İndir ve kur" düğmesine basmadan başlamamalı; iptal edip yeniden deneyin. Bu adım internet kullanır.
+13. Lab sayfasını açın: kayıtlı ölçümler yeniden eskiye görünmeli.
+14. Ses profilleri'nde izin beyanını işaretleyin, Ayarlar'dan arayüz dilini değiştirip kaydedin: beyan yeni dilde görünmeli, işaret kalkmalı.
+15. Tepsi simgesinden çıkın; Görev Yöneticisi'nde `whisper-cli` veya Echoink'in başlattığı `python` kalmamalı.
 
 ## Biten ve doğrulananlar
 - ECH-001 bitti: `doctor` iki motoru ve dokuz STT modelini "ok" gösteriyor. Komutlar: [CLI](architecture/cli.md).
@@ -21,10 +26,10 @@ Uygulama gerçek motor, mikrofon ve kısayolla henüz denenmedi. Sonuçlar [ECH-
 - ECH-005: [masaüstü uygulaması](architecture/desktop.md) yazıldı ve `internal/app` servisini kullanıyor. Testler taklit kayıt ve gizli pencereyle çalışır; ekranda kullanılmadı.
 
 ## Yarım kalanlar ve devam noktası
-- [ECH-005](tasks/todo/ech-005-windows-masaustu.md): yukarıdaki deneme, GUI kararı, mikrofon seçimi.
+- [ECH-005](tasks/todo/ech-005-windows-masaustu.md): yukarıdaki deneme ve GUI kararı.
 - [ECH-002](tasks/todo/ech-002-whisper-stt.md): Türkçe kayıtlarla transkripsiyon ve WER/CER, mikrofon denemesi.
 - [ECH-003](tasks/todo/ech-003-chatterbox-tts.md): izinli sesle profil (kayıt ve onay gelince), dinleme değerlendirmesi, CPU çökmesinin kök nedeni (worker günlüğünü okuma izni gerekiyor).
-- [ECH-006](tasks/todo/ech-006-cli-ve-ses-profilleri.md): açık uygulamaya iletme (IPC) proje sahibinin onayını bekliyor. Yeni servis işlevleri (mikrofon, model kurma, iş parçacığı, çeviri, seed, Lab özeti, TR/EN beyan) masaüstü ekranına bağlanacak. Türkçe harfli kelime ipuçları hâlâ atlanıyor.
+- [ECH-006](tasks/todo/ech-006-cli-ve-ses-profilleri.md): açık uygulamaya iletme (IPC) proje sahibinin onayını bekliyor. Yeni servis işlevleri masaüstü ekranına bağlandı; seed yalnız CLI'da. Türkçe harfli kelime ipuçları hâlâ atlanıyor.
 - [ECH-007](tasks/todo/ech-007-kurulum-ve-lisans.md): paketleme betikleri çalıştırılmadı; [geçici seçim](project-decisions.md) onay bekliyor.
 - NOT RUN: izinli sesle klonlama, TTS dinleme değerlendirmesi, Türkçe doğruluk (WER/CER), kelime listesinin etkisi, gerçek mikrofon, hoparlörden çalma, konsolda Ctrl+C, Go üzerinden CPU üretimi, CPU'da sayı/tarih ve teknik metin, ikinci makinede kurulum, `gofmt -l cmd internal`, `go test -race` (cgo kapalı).
 - NOT RUN (masaüstü): gerçek kısayol, mikrofon, pano, metin aktarımı, tepsi, açılışta başlatma, ekran ölçekleme, iki dilde görünüm, çıkışta motor süreçlerinin kapanması.
@@ -53,4 +58,4 @@ Uygulama gerçek motor, mikrofon ve kısayolla henüz denenmedi. Sonuçlar [ECH-
 - Gerçek Türkçe WAV kayıtları ve doğru metinleri (UTF-8); mikrofon denemesi.
 
 ## Commit edilmemiş değişiklikler
-Son commit `90b9d00`. Masaüstü ve belge değişiklikleri, `packaging/`, `docs/licenses.md` commit edilmedi. `go.mod` ile `internal/audio`, `internal/core`, `internal/diag`, `internal/lab` ve `internal/stt` içindeki bazı dosyalar da depoda yok; bu yüzden depodaki son commit tek başına derlenmez. Tam liste: `git status`.
+Son commit `14843e5`. Masaüstü ve belge değişiklikleri, `packaging/`, `docs/licenses.md` commit edilmedi. `go.mod` ile `internal/audio`, `internal/core`, `internal/diag`, `internal/lab` ve `internal/stt` içindeki bazı dosyalar da depoda yok; bu yüzden depodaki son commit tek başına derlenmez. Tam liste: `git status`.

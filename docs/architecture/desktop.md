@@ -7,7 +7,7 @@ Durum: kod derleniyor, mantık testleri ve gizli pencere testi geçiyor. Gerçek
 go build -ldflags "-H windowsgui" -o bin/echoink-desktop.exe ./cmd/echoink-desktop
 bin\echoink-desktop.exe
 ```
-`--tray` pencereyi gizli başlatır. İkinci kez açılırsa çalışan pencere öne gelir. Motor ve model kurulumu CLI'dadır: [CLI](cli.md).
+`--tray` pencereyi gizli başlatır. İkinci kez açılırsa çalışan pencere öne gelir. Yazıya çevirme modeli "Modeller" sayfasından veya CLI ile kurulur; motorların kurulumu uygulamada yoktur: [CLI](cli.md).
 
 ## Parçalar
 - `internal/winint`: kısayol, tepsi, hedef pencere, pano ve metin gönderme, açılışta başlatma.
@@ -24,6 +24,22 @@ Doğrudan Win32 API ve Go standart kütüphanesi. Yeni bağımlılık, WebView k
 4. Metin önizlemeye konur. Otomatik yapıştırma açıksa ayrıca hedefe gönderilir.
 
 Pencere düğmesi ve tepsi menüsüyle yapılan kayıt her zaman yalnız önizlemeye gider. Esc yalnız Echoink penceresi etkinken iptal eder; başka yerdeyken tepsi menüsü kullanılır. Yeni dikte önizlemedeki metnin yerine geçer.
+
+"İngilizceye çevir" işareti her açılışta kapalıdır ve kaydedilmez. Açıkken kısayolla yapılan kaydı da etkiler; bu, kısayol ipucunda ve kayıt göstergesinde yazar. Kayıt sürerken değiştirilemez (geçici seçim).
+
+Seçili mikrofon takılı değilse kayıt anlaşılır hatayla durur; başka mikrofona geçilmez. Dikte ve profil örneği aynı seçimi kullanır (`App.Record`).
+
+## Model kurma
+- "Modeller" sayfası modelleri ve kurulu olup olmadıklarını gösterir. İndirme yalnız "İndir ve kur" veya "Yeniden dene" düğmesiyle başlar; internet kullanılacağı düğmenin yanında yazar.
+- Model eksik ya da bozuk olduğu için dikte başlamazsa bu sayfa açılır, indirme başlamaz.
+- Esc ve tepsideki iptal indirmeyi durdurmaz; sayfadaki iptal düğmesi ve uygulamadan çıkış durdurur. Yarım indirme baştan başlar.
+- Model boyutu indirme başlamadan gösterilemez ve eksik ile bozuk model listede ayrılamaz; servis bu bilgiyi ayrı vermiyor.
+
+## Lab
+"Lab" sayfası kayıtlı ölçümlerin salt okunur özetidir, transkript içermez. Ölçülmeyen değer NOT RUN, alınamayan N/A olarak kalır. Ölçüm CLI ile yapılır. Tek bir bozuk kayıt varsa liste yerine hata gösterilir.
+
+## Hata metinleri
+Kodu bilinen hata ve uyarı arayüz dilinde gösterilir (`code.*`, `notice.*`); kodu bilinmeyende servisin iletisi gösterilir. Servise yeni kod eklenince iki dil dosyasına da metin eklenir.
 
 ## Metin aktarımı
 - Ön plandaki pencere değiştiyse, hedef daha yüksek yetkiliyse veya değiştirici tuşlar bırakılmadıysa yazılmaz; metin önizlemede kalır.
@@ -42,7 +58,7 @@ Buralarda Yazdır sayfasındaki "Metni kopyala" düğmesi kullanılır.
 ## Ses profilleri
 - Örnek, WAV dosyası seçilerek veya "Örnek kaydet" düğmesiyle uygulamada kaydedilerek verilir. Mikrofon yalnız bu düğmeyle açılır; aynı düğme ("Kaydı bitir") kaydı bitirir, Esc iptal eder. Örnek kaydı ile dikte aynı anda çalışmaz.
 - Kayıt 16 kHz monodur (servisin bugünkü kaydı); klonlama kalitesine etkisi bilinmiyor.
-- İzin beyanı işaretlenmeden profil eklenmez. Örnek değişince ve profil eklenince işaret kalkar.
+- İzin beyanı işaretlenmeden profil eklenmez. Örnek veya arayüz dili değişince ve profil eklenince işaret kalkar. Beyan arayüz dilinde gösterilir ve profile aynı dilde yazılır.
 - Kaydedilen örnek veri klasöründe `temp\desktop-sample.wav` olarak durur; profil eklenince, başka örnek seçilince ve çıkışta silinir. Uygulama yarıda kesildiyse sonraki açılışta silinir.
 
 ## Kelime listesi
@@ -51,12 +67,14 @@ Buralarda Yazdır sayfasındaki "Metni kopyala" düğmesi kullanılır.
 ## Ayarlar ve dosyalar
 Ayar kaydı yalnız ekrandaki alanları değiştirir; CLI'nın bu arada yaptığı diğer değişiklikler korunur. Ayar dosyası bozuksa "Varsayılana dön…" onay ister, eski dosyayı yedekler ve yedeğin yolunu gösterir.
 
-Dil, STT modeli, ses aygıtı ve varsayılan ses CLI ile ortaktır. Yalnız masaüstüne ait olanlar Echoink veri klasöründe `config\desktop.json` içindedir. Üretilen sesler `output\desktop\` altında kalır; kendiliğinden silinmez.
+Dil, STT modeli, mikrofon, iş parçacığı sayısı, ses aygıtı ve varsayılan ses CLI ile ortaktır. Kayıtlı mikrofon listede yoksa seçim silinmez, "listede bulunamadı" yazısıyla gösterilir. Yalnız masaüstüne ait olanlar Echoink veri klasöründe `config\desktop.json` içindedir. Üretilen sesler `output\desktop\` altında kalır; kendiliğinden silinmez.
 
 Açılışta başlatma yalnız kullanıcı seçerse `HKCU\...\Run` altına "Echoink" değeri yazar. Değer o anki exe yolunu tutar; exe taşınırsa ayar kapatılıp yeniden açılmalıdır.
 
 ## Kapanış
-Pencereyi kapatmak uygulamayı tepside bırakır. Tepsiden çıkış süren işleri iptal eder, `App.Close` ile uygulamanın başlattığı motorları kapatır ve bunlar bitince sonlanır. Windows oturumu kapanırken en çok 4 saniye beklenir.
+Pencereyi kapatmak uygulamayı tepside bırakır. Tepsiden çıkış süren kayıt, model indirme ve ses üretimi dahil bütün işleri iptal eder, `App.Close` ile uygulamanın başlattığı motorları kapatır ve bunlar bitince sonlanır. Windows oturumu kapanırken en çok 4 saniye beklenir.
 
 ## Eksikler
-Mikrofon seçimi (varsayılan aygıt kullanılır), model kurma düğmesi, Lab ekranı, çeviri modu, iş parçacığı ve ses üretim parametresi ayarları yoktur; bunlar servis değişikliği ister. Onay beyanı, CPU uyarısı ve motor hata ayrıntıları İngilizce arayüzde de Türkçedir.
+- Seed ve diğer ses üretim parametreleri ekranda yoktur; seed CLI'dadır (`tts --seed`).
+- Motor kurulumu ve Lab ölçümü ekrandan yapılamaz.
+- Kodu olmayan hataların ve motor denetiminin ayrıntıları İngilizce arayüzde de Türkçedir.

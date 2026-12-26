@@ -24,15 +24,22 @@ type fakeSTT struct {
 	checkErr, err error
 	checkGate     chan struct{} // doluysa denetim kapanana kadar bekler
 	text          string
+	asked         *[]app.STTRequest // doluysa gelen istekler
 }
 
-func (f fakeSTT) CheckSTT(context.Context, app.STTRequest) error {
+func (f fakeSTT) CheckSTT(_ context.Context, r app.STTRequest) error {
+	if f.asked != nil {
+		*f.asked = append(*f.asked, r)
+	}
 	if f.checkGate != nil {
 		<-f.checkGate
 	}
 	return f.checkErr
 }
-func (f fakeSTT) Transcribe(context.Context, app.STTRequest) (*app.STTResult, error) {
+func (f fakeSTT) Transcribe(_ context.Context, r app.STTRequest) (*app.STTResult, error) {
+	if f.asked != nil {
+		*f.asked = append(*f.asked, r)
+	}
 	return &app.STTResult{Transcript: stt.Transcript{Text: f.text}}, f.err
 }
 
@@ -84,11 +91,11 @@ func (r *rig) until(t *testing.T, want state) event {
 
 func TestDictationPreviewByDefault(t *testing.T) {
 	r := newRig(fakeSTT{text: " merhaba "})
-	if !r.d.start(nil) {
+	if !r.d.start(nil, false) {
 		t.Fatal("başlamadı")
 	}
 	r.until(t, recording)
-	if r.d.start(nil) {
+	if r.d.start(nil, false) {
 		t.Error("ikinci kayıt başladı")
 	}
 	r.d.stop()
@@ -103,7 +110,7 @@ func TestDictationSend(t *testing.T) {
 	for _, sendErr := range []error{nil, winint.ErrTargetChanged} {
 		r := newRig(fakeSTT{text: "metin"})
 		r.sendErr = sendErr
-		r.d.start(&winint.Target{Window: 1})
+		r.d.start(&winint.Target{Window: 1}, false)
 		r.until(t, recording)
 		r.d.stop()
 		e := r.until(t, idle)
@@ -115,7 +122,7 @@ func TestDictationSend(t *testing.T) {
 
 func TestDictationNotReadyDoesNotRecord(t *testing.T) {
 	r := newRig(fakeSTT{checkErr: core.Errorf(core.KindNotReady, "model yok")})
-	r.d.start(nil)
+	r.d.start(nil, false)
 	if e := r.until(t, idle); core.KindOf(e.Err) != core.KindNotReady || r.recorded != 0 {
 		t.Errorf("%+v, kayıt %d", e, r.recorded)
 	}
@@ -124,7 +131,7 @@ func TestDictationNotReadyDoesNotRecord(t *testing.T) {
 func TestDictationReleasedDuringCheckDoesNotRecord(t *testing.T) {
 	gate := make(chan struct{})
 	r := newRig(fakeSTT{checkGate: gate})
-	r.d.start(nil)
+	r.d.start(nil, false)
 	r.d.stop()
 	close(gate)
 	if e := r.until(t, idle); !errors.Is(e.Err, errTooShort) || r.recorded != 0 {
@@ -134,16 +141,16 @@ func TestDictationReleasedDuringCheckDoesNotRecord(t *testing.T) {
 
 func TestDictationCancelAndClose(t *testing.T) {
 	r := newRig(fakeSTT{text: "x"})
-	r.d.start(&winint.Target{Window: 1})
+	r.d.start(&winint.Target{Window: 1}, false)
 	r.until(t, recording)
 	r.d.cancel()
 	if e := r.until(t, idle); core.KindOf(e.Err) != core.KindCanceled || len(r.sent) != 0 {
 		t.Errorf("%+v", e)
 	}
-	r.d.start(nil)
+	r.d.start(nil, false)
 	r.until(t, recording)
 	r.d.close()
-	if r.d.current() != idle || r.d.start(nil) {
+	if r.d.current() != idle || r.d.start(nil, false) {
 		t.Error("kapanıştan sonra iş sürüyor veya yeni iş başladı")
 	}
 }
@@ -210,14 +217,28 @@ func TestLocales(t *testing.T) {
 	if len(tr) != len(en) {
 		t.Errorf("anahtar sayısı %d / %d", len(tr), len(en))
 	}
-	src, err := os.ReadFile("ui_windows.go")
-	if err != nil {
-		t.Fatal(err)
+	keys := regexp.MustCompile(`"((?:tab|dictate|speak|voices|words|models|settings|lab|mode|device|lang|tray|status|check|confirm|need|why|hotkey|error|app)\.[a-z_]+)"`)
+	for _, file := range []string{"ui_windows.go", "pages_windows.go", "layout.go"} {
+		src, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range keys.FindAllStringSubmatch(string(src), -1) {
+			if tr[m[1]] == "" {
+				t.Errorf("dil dosyasında yok: %s", m[1])
+			}
+		}
 	}
-	keys := regexp.MustCompile(`"((?:tab|dictate|speak|voices|words|settings|mode|device|lang|tray|status|check|confirm|need|why|hotkey|error|app)\.[a-z_]+)"`)
-	for _, m := range keys.FindAllStringSubmatch(string(src), -1) {
-		if tr[m[1]] == "" {
-			t.Errorf("dil dosyasında yok: %s", m[1])
+	for _, k := range []string{
+		"code." + core.CodeMicrophoneNotFound, "code." + core.CodeMicrophoneOpen, "code." + core.CodeMicrophoneLost,
+		"code." + core.CodeConsentRequired, "code." + core.CodeNoSpeech, "code." + core.CodeModelUnknown,
+		"code." + core.CodeModelMissing, "code." + core.CodeModelCorrupt, "code." + core.CodeInstallBusy,
+		"code." + core.CodeDownloadFailed, "code." + core.CodeChecksumMismatch, "code." + core.CodeDiskFull,
+		"code." + core.CodeClipboardFailed, "code." + core.CodeThreadsInvalid,
+		"notice.cpu_slow", "notice.voice_setting_not_updated", "notice.words_unsupported", "notice.words_overflow",
+	} {
+		if tr[k] == "" {
+			t.Errorf("kodun metni yok: %s", k)
 		}
 	}
 	for _, k := range []core.Kind{core.KindInternal, core.KindUsage, core.KindNotReady, core.KindInput, core.KindEngine, core.KindTimeout, core.KindDevice} {
@@ -262,6 +283,13 @@ func hiddenUI(t *testing.T, s fakeSTT) (*ui, *rig) {
 	}
 	r := newRig(s)
 	u.dict.stt, u.dict.record, u.dict.send = s, r.d.record, r.d.send
+	u.microphones = func() ([]audio.Device, error) {
+		return []audio.Device{{ID: "a", Name: "Masa"}, {ID: "b", Name: "Kulaklık"}}, nil
+	}
+	u.install = func(context.Context, string, func(int64, int64)) error {
+		t.Error("düğmeye basılmadan indirme başladı")
+		return nil
+	}
 	t.Cleanup(func() {
 		u.shutdown()
 		procDestroyWindow.Call(u.hwnd)
@@ -285,7 +313,7 @@ func TestRestartBeforePreviousResultIsHandled(t *testing.T) {
 	u, _ := hiddenUI(t, fakeSTT{text: "birinci"})
 	inState := func(s state) func() bool { return func() bool { return u.dict.current() == s } }
 	press := func() {
-		if !u.dict.start(nil) {
+		if !u.dict.start(nil, false) {
 			t.Fatal("kayıt başlamadı")
 		}
 		u.holding = true

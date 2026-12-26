@@ -7,6 +7,7 @@ const (
 
 	idRecord
 	idRecordCancel
+	idTranslate
 	idHint
 	idPreviewLabel
 	idPreview
@@ -46,10 +47,22 @@ const (
 	idWordsReload
 	idWordsPath
 
+	idModelListLabel
+	idModelList
+	idModelInfo
+	idInstallState
+	idInstall
+	idInstallCancel
+	idInstallNote
+
 	idLangLabel
 	idLang
 	idModelLabel
 	idModel
+	idMicLabel
+	idMic
+	idThreadsLabel
+	idThreads
 	idDeviceLabel
 	idDevice
 	idHotkeyLabel
@@ -63,6 +76,10 @@ const (
 	idSaveSettings
 	idCheck
 	idResetSettings
+
+	idLabHint
+	idLab
+	idLabReload
 )
 
 const (
@@ -71,7 +88,9 @@ const (
 	pageSpeak
 	pageVoices
 	pageWords
+	pageModels
 	pageSettings
+	pageLab
 	pageCount
 )
 
@@ -94,7 +113,8 @@ func layout(w, h int) map[int]rect {
 
 		idRecord:       {m, top, 260, 36},
 		idRecordCancel: {m + 268, top, 120, 36},
-		idHint:         {m, top + 44, cw, 36},
+		idTranslate:    {m + 396, top, cw - 396, 36},
+		idHint:         {m, top + 42, cw, 40}, // iki satır
 		idPreviewLabel: {m, top + 84, cw, 20},
 		idPreview:      {m, top + 106, cw, row - 8 - (top + 106)},
 		idCopy:         {m, row, 150, 30},
@@ -135,16 +155,31 @@ func layout(w, h int) map[int]rect {
 	r[idWordsSave] = rect{m, row, 180, 30}
 	r[idWordsReload] = rect{m + 188, row, 200, 30}
 
-	for i, p := range [][2]int{{idLangLabel, idLang}, {idModelLabel, idModel}, {idDeviceLabel, idDevice},
-		{idHotkeyLabel, idHotkey}, {idModeLabel, idMode}, {idUILabel, idUI}} {
-		y := top + i*32
+	r[idModelListLabel] = rect{m, top, 250, 20}
+	r[idModelList] = rect{m, top + 22, 250, row - 36 - (top + 22)}
+	r[idModelInfo] = rect{m + 262, top + 22, cw - 262, row - 36 - (top + 22)}
+	r[idInstallState] = rect{m, row - 28, cw, 20}
+	r[idInstall] = rect{m, row, 180, 30}
+	r[idInstallCancel] = rect{m + 188, row, 150, 30}
+	r[idInstallNote] = rect{m + 350, row + 5, cw - 350, 20}
+
+	for i, p := range [][2]int{{idLangLabel, idLang}, {idModelLabel, idModel}, {idMicLabel, idMic}, {idThreadsLabel, idThreads},
+		{idDeviceLabel, idDevice}, {idHotkeyLabel, idHotkey}, {idModeLabel, idMode}, {idUILabel, idUI}} {
+		y := top + i*28
 		r[p[0]] = rect{m, y + 4, label, 20}
 		r[p[1]] = rect{m + label + 8, y, 260, 26}
 	}
-	r[idAutoPaste] = rect{m, top + 196, cw, 24}
-	r[idAutostart] = rect{m, top + 224, cw, 24}
+	mic := r[idMic]
+	mic.w = cw - label - 8 // aygıt adları uzundur
+	r[idMic] = mic
+	r[idAutoPaste] = rect{m, top + 228, cw, 24}
+	r[idAutostart] = rect{m, top + 254, cw, 24}
 	r[idSaveSettings] = rect{m, row, 180, 30}
 	r[idCheck] = rect{m + 188, row, 210, 30}
 	r[idResetSettings] = rect{m + 406, row, 170, 30}
+
+	r[idLabHint] = rect{m, top, cw, 40}
+	r[idLab] = rect{m, top + 44, cw, row - 8 - (top + 44)}
+	r[idLabReload] = rect{m, row, 180, 30}
 	return r
 }

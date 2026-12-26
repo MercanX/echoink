@@ -62,6 +62,7 @@ var controls = []control{
 
 	{idRecord, pageDictate, "BUTTON", "dictate.start", button},
 	{idRecordCancel, pageDictate, "BUTTON", "dictate.cancel", button},
+	{idTranslate, pageDictate, "BUTTON", "dictate.translate", checkbox},
 	{idHint, pageDictate, "STATIC", "", noPrefix},
 	{idPreviewLabel, pageDictate, "STATIC", "dictate.preview", 0},
 	{idPreview, pageDictate, "EDIT", "", memo},
@@ -101,10 +102,22 @@ var controls = []control{
 	{idWordsSave, pageWords, "BUTTON", "words.save", button},
 	{idWordsReload, pageWords, "BUTTON", "words.reload", button},
 
+	{idModelListLabel, pageModels, "STATIC", "models.list", 0},
+	{idModelList, pageModels, "LISTBOX", "", list},
+	{idModelInfo, pageModels, "STATIC", "", noPrefix},
+	{idInstallState, pageModels, "STATIC", "", noPrefix},
+	{idInstall, pageModels, "BUTTON", "", button},
+	{idInstallCancel, pageModels, "BUTTON", "models.cancel", button},
+	{idInstallNote, pageModels, "STATIC", "models.internet", noPrefix},
+
 	{idLangLabel, pageSettings, "STATIC", "settings.language", 0},
 	{idLang, pageSettings, "COMBOBOX", "", combo},
 	{idModelLabel, pageSettings, "STATIC", "settings.model", 0},
 	{idModel, pageSettings, "COMBOBOX", "", combo},
+	{idMicLabel, pageSettings, "STATIC", "settings.microphone", 0},
+	{idMic, pageSettings, "COMBOBOX", "", combo},
+	{idThreadsLabel, pageSettings, "STATIC", "settings.threads", 0},
+	{idThreads, pageSettings, "COMBOBOX", "", combo},
 	{idDeviceLabel, pageSettings, "STATIC", "settings.device", 0},
 	{idDevice, pageSettings, "COMBOBOX", "", combo},
 	{idHotkeyLabel, pageSettings, "STATIC", "settings.hotkey", 0},
@@ -118,6 +131,10 @@ var controls = []control{
 	{idSaveSettings, pageSettings, "BUTTON", "settings.save", button},
 	{idCheck, pageSettings, "BUTTON", "settings.check", button},
 	{idResetSettings, pageSettings, "BUTTON", "settings.reset", button},
+
+	{idLabHint, pageLab, "STATIC", "lab.hint", noPrefix},
+	{idLab, pageLab, "EDIT", "", readOnly | wsTabStop},
+	{idLabReload, pageLab, "BUTTON", "lab.reload", button},
 
 	{idStatus, pageAll, "EDIT", "", readOnly},
 }
@@ -136,6 +153,7 @@ type ui struct {
 	sampleLen time.Duration
 	// stopSample profil örneği kaydedilirken doludur ve kaydı bitirir.
 	stopSample func()
+	pages
 
 	hwnd, overlay, font uintptr
 	ctl                 map[int]uintptr
@@ -210,7 +228,7 @@ func registerMessage(name string) uint32 {
 
 // newUI gizli pencereyi ve denetimleri kurar; tepsiye, kısayola ve mikrofona dokunmaz.
 func newUI(a *app.App) (*ui, error) {
-	u := &ui{app: a, ctl: map[int]uintptr{}, dpi: 96}
+	u := &ui{app: a, ctl: map[int]uintptr{}, dpi: 96, pages: pages{microphones: a.Microphones, install: a.InstallModel}}
 	var prefsErr error
 	u.prefs, prefsErr = loadPrefs(a.Home())
 	var err error
@@ -219,7 +237,7 @@ func newUI(a *app.App) (*ui, error) {
 	}
 	u.dict = dictation{
 		stt:    a,
-		record: audio.Record,
+		record: a.Record, // ayarda seçili mikrofon
 		send: func(ctx context.Context, t winint.Target, text string) (bool, error) {
 			return winint.Deliver(ctx, u.hwnd, t, text)
 		},
@@ -253,7 +271,7 @@ func newUI(a *app.App) (*ui, error) {
 		}
 		u.ctl[c.id] = h
 	}
-	for _, id := range []int{idPreview, idText, idWords, idStatus} {
+	for _, id := range []int{idPreview, idText, idWords, idStatus, idLab} {
 		send(u.ctl[id], 0xC5 /* EM_LIMITTEXT */, 0, 0)
 	}
 	setText(u.ctl[idWordsPath], a.WordsFile())
@@ -339,7 +357,7 @@ func (u *ui) key(vk uintptr) bool {
 			if back {
 				step = pageCount - 1
 			}
-			u.showPage((u.page + step) % pageCount)
+			u.openPage((u.page + step) % pageCount)
 			procSetFocus.Call(u.ctl[idTabs])
 			return true
 		}
@@ -371,7 +389,7 @@ func (u *ui) handle(hwnd uintptr, msg uint32, wp, lp uintptr) (uintptr, bool) {
 		}
 		procRtlMoveMemory.Call(uintptr(unsafe.Pointer(&hdr)), lp, unsafe.Sizeof(hdr))
 		if hdr.id == idTabs && hdr.code == -551 { // TCN_SELCHANGE
-			u.showPage(int(send(u.ctl[idTabs], 0x130B, 0, 0)))
+			u.openPage(int(send(u.ctl[idTabs], 0x130B, 0, 0)))
 		}
 	case wmHotkey:
 		u.onHotkey()
@@ -437,10 +455,21 @@ func (u *ui) handle(hwnd uintptr, msg uint32, wp, lp uintptr) (uintptr, bool) {
 }
 
 func (u *ui) command(id, code int) {
+	if id == idModelList && code == 1 { // LBN_SELCHANGE
+		u.showModel()
+	}
 	if code != 0 { // yalnız düğme tıklaması
 		return
 	}
 	switch id {
+	case idTranslate:
+		u.hint()
+	case idInstall:
+		u.installModel()
+	case idInstallCancel:
+		u.tasks.cancel("install")
+	case idLabReload:
+		u.loadLab()
 	case idRecord:
 		u.toggle(nil)
 	case idRecordCancel:
@@ -452,6 +481,9 @@ func (u *ui) command(id, code int) {
 		} else {
 			u.run("copy", func(context.Context) func() {
 				err := winint.CopyText(u.hwnd, text)
+				if err != nil {
+					err = core.CodedErrorf(core.CodeClipboardFailed, core.KindInternal, "%w", err)
+				}
 				return func() { u.done(err, "status.copied") }
 			})
 		}
@@ -493,10 +525,11 @@ func (u *ui) command(id, code int) {
 
 // startDictation profil örneği kaydedilirken mikrofonu ikinci kez açmaz.
 func (u *ui) startDictation(target *winint.Target) bool {
-	if u.stopSample != nil || !u.dict.start(target) {
+	if u.stopSample != nil || !u.dict.start(target, u.checked(idTranslate)) {
 		u.status(u.t("status.busy"))
 		return false
 	}
+	u.enable(idTranslate, false) // işaret süren kaydı gösterir; bitince showState açar
 	return true
 }
 
@@ -536,6 +569,8 @@ func (u *ui) endHold() {
 	}
 }
 
+// cancelAll model indirmesine dokunmaz: iptal edilen indirme baştan başlar, bu
+// yüzden yalnız kendi düğmesi ve çıkış durdurur.
 func (u *ui) cancelAll() {
 	u.dict.cancel()
 	u.tasks.cancel("speech")
@@ -552,8 +587,11 @@ func (u *ui) showState() {
 	icon, tip, label, sample := winint.IconIdle, u.t("app.name"), u.t("dictate.start"), u.t("voices.record")
 	if key != "" {
 		icon, tip = winint.IconWorking, u.t(key)
-		setText(u.overlay, u.t(key))
-		u.status(u.t(key))
+		if !sampling && u.checked(idTranslate) {
+			tip += u.t("status.translate_mark")
+		}
+		setText(u.overlay, tip)
+		u.status(tip)
 	}
 	if s == recording || sampling {
 		icon = winint.IconRecording
@@ -569,6 +607,7 @@ func (u *ui) showState() {
 	setText(u.ctl[idVoiceRecord], sample)
 	u.enable(idRecord, s != transcribing && !sampling)
 	u.enable(idRecordCancel, s != idle)
+	u.enable(idTranslate, s == idle)
 	showWindow(u.overlay, key != "")
 	if u.trayOK {
 		_ = u.tray.Set(icon, tip)
@@ -592,6 +631,7 @@ func (u *ui) onDictation(ev event) {
 		return
 	case ev.Err != nil:
 		u.notice(u.fail(ev.Err))
+		u.offerModel(ev.Err)
 		return
 	}
 	setText(u.ctl[idPreview], ev.Text)
@@ -604,7 +644,7 @@ func (u *ui) onDictation(ev event) {
 	case ev.Sent:
 		msg = u.t("status.pasted")
 	}
-	u.status(strings.Join(append([]string{msg}, ev.Warnings...), "\n"))
+	u.status(u.withNotices(msg, ev.Notices))
 	if !ev.Sent { // metin önizlemede: pencereyi odağı almadan göster
 		u.showPage(pageDictate)
 		showWindow(u.hwnd, true)
@@ -654,7 +694,7 @@ func (u *ui) speak() {
 		return
 	}
 	if u.settings.TTSDevice == "cpu" &&
-		messageBox(u.hwnd, u.t("app.name"), u.t("confirm.cpu", app.CPUWarning), 0x4|0x30|0x100) != 6 {
+		messageBox(u.hwnd, u.t("app.name"), u.t("confirm.cpu", app.CPUWarningText(u.prefs.UILanguage)), 0x4|0x30|0x100) != 6 {
 		return
 	}
 	voice := app.BuiltinVoice
@@ -688,7 +728,7 @@ func (u *ui) speak() {
 				return
 			}
 			u.spoken = res.Output
-			u.status(u.t("status.spoken", res.Audio.Seconds(), res.Output))
+			u.status(u.withNotices(u.t("status.spoken", res.Audio.Seconds(), res.Output), res.Notices))
 		}
 	})
 	u.showSpeech()
@@ -824,7 +864,10 @@ func (u *ui) voiceCommand(id int) {
 	}
 	name := strings.TrimSpace(getText(u.ctl[idVoiceName]))
 	if id == idVoiceAdd {
-		req := app.NewVoice{Name: name, Language: pick(voiceLangs, u.selected(idVoiceLang)), Sample: u.voiceFile, Consent: u.checked(idConsent)}
+		req := app.NewVoice{
+			Name: name, Language: pick(voiceLangs, u.selected(idVoiceLang)), Sample: u.voiceFile,
+			Consent: u.checked(idConsent), ConsentLanguage: u.prefs.UILanguage, // ekrandaki beyanın dili
+		}
 		switch {
 		case name == "":
 			u.status(u.t("need.name"))
@@ -833,7 +876,7 @@ func (u *ui) voiceCommand(id int) {
 		case !req.Consent:
 			u.status(u.t("need.consent"))
 		default:
-			u.changeVoices("status.voice_added", func() ([]string, error) { _, err := u.app.AddVoice(req); return nil, err }, func() {
+			u.changeVoices("status.voice_added", func() ([]core.Notice, error) { _, err := u.app.AddVoice(req); return nil, err }, func() {
 				setText(u.ctl[idVoiceName], "")
 				u.setSample("", 0)
 			})
@@ -854,20 +897,20 @@ func (u *ui) voiceCommand(id int) {
 			u.status(u.t("need.name"))
 			return
 		}
-		u.changeVoices("status.voice_renamed", func() ([]string, error) {
-			_, warnings, err := u.app.RenameVoiceWithWarnings(v, name)
-			return warnings, err
+		u.changeVoices("status.voice_renamed", func() ([]core.Notice, error) {
+			_, notices, err := u.app.RenameVoiceNotices(v, name)
+			return notices, err
 		}, nil)
 	case idVoiceRemove:
 		if messageBox(u.hwnd, u.t("app.name"), u.t("confirm.remove", v), 0x4|0x30|0x100) == 6 { // YESNO, varsayılan Hayır
-			u.changeVoices("status.voice_removed", func() ([]string, error) { return u.app.RemoveVoiceWithWarnings(v) }, nil)
+			u.changeVoices("status.voice_removed", func() ([]core.Notice, error) { return u.app.RemoveVoiceNotices(v) }, nil)
 		}
 	}
 }
 
-func (u *ui) changeVoices(okKey string, change func() (warnings []string, err error), after func()) {
+func (u *ui) changeVoices(okKey string, change func() ([]core.Notice, error), after func()) {
 	u.run("voices", func(context.Context) func() {
-		warnings, err := change()
+		notices, err := change()
 		list, listErr := u.app.Voices()
 		s, setErr := u.app.Settings()
 		return func() {
@@ -883,7 +926,7 @@ func (u *ui) changeVoices(okKey string, change func() (warnings []string, err er
 				u.fail(err)
 				return
 			}
-			u.status(strings.Join(append([]string{u.t(okKey)}, warnings...), "\n"))
+			u.status(u.withNotices(u.t(okKey), notices))
 			if after != nil {
 				after()
 			}
@@ -975,6 +1018,7 @@ func (u *ui) load() {
 	})
 	u.loadModels(false)
 	u.loadWords(false)
+	u.loadMics()
 }
 
 // loadModels model listesini doldurur; report ise sonucu durum alanına yazar.
@@ -987,12 +1031,14 @@ func (u *ui) loadModels(report bool) {
 		}
 		return func() {
 			if err != nil {
+				u.modelsErr = err
+				u.showModel()
 				if report {
 					u.fail(err)
 				}
 				return
 			}
-			u.models = nil
+			u.models, u.catalog, u.modelsErr = nil, nil, nil
 			var lines []string
 			add := func(name string, ready bool, detail string) {
 				word := u.t("check.ready")
@@ -1007,10 +1053,14 @@ func (u *ui) loadModels(report bool) {
 			for _, m := range models {
 				if m.Engine == "whisper.cpp" {
 					u.models = append(u.models, m.Name)
+					m.Ready = m.Ready || u.installed[m.Name]
+					u.catalog = append(u.catalog, m)
 				}
 				add(m.Name, m.Ready, m.Detail)
 			}
+			u.installed = nil
 			u.fillModels()
+			u.fillCatalog()
 			if report {
 				u.status(strings.Join(lines, "\n"))
 			}
@@ -1049,6 +1099,9 @@ func (u *ui) fillAll() {
 	u.setChecked(idAutoPaste, u.prefs.AutoPaste)
 	u.setChecked(idAutostart, winint.AutostartEnabled())
 	u.fillModels()
+	u.fillCatalog()
+	u.fillMics(u.settings.Microphone)
+	u.fillThreads()
 	u.fillVoices()
 }
 
@@ -1066,12 +1119,20 @@ func (u *ui) saveSettings() {
 	language, device := pick(speechLangs, u.selected(idLang)), pick(devices, u.selected(idDevice))
 	model := pick(u.models, u.selected(idModel))
 	autostart := u.checked(idAutostart)
+	mic, threads := u.selected(idMic), u.selected(idThreads)
+	mics := u.mics
 	u.run("settings", func(context.Context) func() {
 		// Yalnız ekrandaki alanlar değişir; CLI'nın bu arada yazdığı diğerleri korunur.
 		s, err := u.app.UpdateSettings(func(s *app.Settings) {
 			s.Language, s.TTSDevice = language, device
 			if model != "" {
 				s.STTModel = model
+			}
+			if mic >= 0 && mic < len(mics) {
+				s.Microphone = mics[mic].ID
+			}
+			if threads >= 0 { // sıra sayının kendisidir, 0 otomatiktir
+				s.STTThreads = threads
 			}
 		})
 		if err == nil {
@@ -1115,11 +1176,20 @@ func (u *ui) resetSettings() {
 	})
 }
 
-func (u *ui) applyPrefs(p prefs) {
+// setPrefs dil değişince izin işaretini kaldırır: kullanıcı yeni dildeki beyanı
+// görmeden onaylamış sayılmaz.
+func (u *ui) setPrefs(p prefs) {
 	if texts, err := locales.Load(p.UILanguage); err == nil {
 		u.texts = texts
 	}
+	if p.UILanguage != u.prefs.UILanguage {
+		u.setChecked(idConsent, false)
+	}
 	u.prefs = p
+}
+
+func (u *ui) applyPrefs(p prefs) {
+	u.setPrefs(p)
 	u.endHold()
 	u.status(u.t("status.settings_saved"))
 	u.bindHotkey() // çakışma varsa durum yazısını değiştirir
@@ -1146,14 +1216,17 @@ func (u *ui) bindHotkey() {
 }
 
 func (u *ui) hint() {
+	text := u.t("dictate.hint_toggle", u.prefs.Hotkey)
 	switch {
 	case !u.hotkeyOK:
-		setText(u.ctl[idHint], u.t("dictate.hint_none"))
+		text = u.t("dictate.hint_none")
 	case u.prefs.Mode == modeHold:
-		setText(u.ctl[idHint], u.t("dictate.hint_hold", u.prefs.Hotkey))
-	default:
-		setText(u.ctl[idHint], u.t("dictate.hint_toggle", u.prefs.Hotkey))
+		text = u.t("dictate.hint_hold", u.prefs.Hotkey)
 	}
+	if u.checked(idTranslate) {
+		text += "\n" + u.t("dictate.translate_on")
+	}
+	setText(u.ctl[idHint], text)
 }
 
 // --- Tepsi ve kapanış ---
@@ -1237,12 +1310,33 @@ func (u *ui) notice(s string) {
 	}
 }
 
-func (u *ui) fail(err error) string {
+// errText kodu bilinen hatayı arayüz dilinde anlatır; bilinmeyende servisin
+// iletisini gösterir.
+func (u *ui) errText(err error) string {
 	kind := core.KindOf(err)
-	msg := u.t("status.canceled")
-	if kind != core.KindCanceled {
-		msg = u.t("error."+string(kind)) + ": " + err.Error()
+	if kind == core.KindCanceled {
+		return u.t("status.canceled")
 	}
+	if s, ok := u.texts["code."+core.CodeOf(err)]; ok {
+		return s
+	}
+	return u.t("error."+string(kind)) + ": " + err.Error()
+}
+
+// withNotices uyarıları iletinin altına ekler; bilinmeyen kodda servis iletisi kalır.
+func (u *ui) withNotices(msg string, list []core.Notice) string {
+	for _, n := range list {
+		s, ok := u.texts["notice."+n.Code]
+		if !ok {
+			s = n.Message
+		}
+		msg += "\n" + s
+	}
+	return msg
+}
+
+func (u *ui) fail(err error) string {
+	msg := u.errText(err)
 	u.status(msg)
 	return msg
 }
@@ -1285,7 +1379,7 @@ func (u *ui) fill(id int, items []string, sel int) {
 
 func (u *ui) selected(id int) int {
 	msg := uint32(0x147) // CB_GETCURSEL
-	if id == idVoiceList {
+	if id == idVoiceList || id == idModelList {
 		msg = 0x188 // LB_GETCURSEL
 	}
 	return int(int32(send(u.ctl[id], msg, 0, 0)))
@@ -1308,11 +1402,13 @@ func (u *ui) retext() {
 			setText(u.ctl[c.id], u.t(c.key))
 		}
 	}
-	setText(u.ctl[idConsent], app.ConsentStatement)
+	setText(u.ctl[idConsent], app.ConsentText(u.prefs.UILanguage))
 	u.showSample()
+	u.fillCatalog()
+	u.showLab()
 	tabs := u.ctl[idTabs]
 	send(tabs, 0x1309 /* TCM_DELETEALLITEMS */, 0, 0)
-	for i, key := range []string{"tab.dictate", "tab.speak", "tab.voices", "tab.words", "tab.settings"} {
+	for i, key := range []string{"tab.dictate", "tab.speak", "tab.voices", "tab.words", "tab.models", "tab.settings", "tab.lab"} {
 		item := struct {
 			mask, state, stateMask uint32
 			text                   *uint16
@@ -1388,7 +1484,7 @@ func (u *ui) arrange() {
 		procSetWindowPos.Call(u.ctl[c.id], 0, uintptr(u.px(p.x)), uintptr(u.px(p.y)), uintptr(u.px(p.w)), uintptr(u.px(p.h)), swpNoZOrder|swpNoActivate)
 	}
 	a := workArea()
-	w, h := u.px(400), u.px(40)
+	w, h := u.px(480), u.px(40)
 	procSetWindowPos.Call(u.overlay, 0, uintptr(int(a.left+a.right)/2-w/2), uintptr(int(a.bottom)-h-u.px(24)), uintptr(w), uintptr(h), swpNoZOrder|swpNoActivate)
 }
 

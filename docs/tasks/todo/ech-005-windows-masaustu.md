@@ -17,7 +17,12 @@
 - [ ] Kelime listesi ekranı – yazıldı, gizli pencerede test edildi, ekranda denenmedi
 - [ ] Uygulama içinde profil örneği kaydı; izin işaretsizken eklememe – yazıldı, taklit kayıtla test edildi, gerçek mikrofon denenmedi
 - [ ] Bozuk ayar dosyasında yedekleyerek varsayılana dönme – yazıldı, test edildi; onay penceresi ekranda denenmedi
-- [ ] Mikrofon seçimi – yapılmadı; `internal/audio` ve ayar değişikliği gerekiyor
+- [ ] Mikrofon seçimi; seçili mikrofon yoksa başkasına geçmeme – yazıldı, taklit aygıt listesiyle test edildi, gerçek mikrofon denenmedi
+- [ ] İş parçacığı seçimi – yazıldı, test edildi, ekranda ve gerçek motorla denenmedi
+- [ ] Model kurma sayfası: ilerleme, iptal, yeniden deneme – yazıldı, taklit indirmeyle test edildi, gerçek indirme denenmedi
+- [ ] İngilizceye çeviri işareti – yazıldı, taklit motorla test edildi, gerçek motorla denenmedi
+- [ ] Kodlu hata ve uyarılar ile izin beyanının TR/EN gösterimi – yazıldı, test edildi, ekranda denenmedi
+- [ ] Lab özet sayfası – yazıldı, geçici kayıtlarla test edildi, ekranda denenmedi
 - [ ] Çalışmayan pencere ve terminallerin belgelenmesi – beklenen sınırlar yazıldı, denemeyle doğrulanmadı
 
 ## Elle deneme (hepsi NOT RUN)
@@ -31,6 +36,11 @@
 - [ ] Profil örneği kaydı, iptali ve izin işaretsizken ekleme denemesi
 - [ ] Kelimeler ve Ayarlar sayfalarının en küçük pencerede iki dilde görünümü
 - [ ] Tepsiden çıkınca motor süreçlerinin kapanması
+- [ ] Mikrofon seçip kaydetme; seçili mikrofonu çıkarınca dikte ve örnek kaydının hata vermesi
+- [ ] Eksik modeli kurma, iptal, yeniden deneme ve indirme sürerken çıkış
+- [ ] İngilizceye çeviri açıkken düğmeyle ve kısayolla dikte
+- [ ] Modeller ve Lab sayfalarının en küçük pencerede iki dilde görünümü
+- [ ] İzin işaretliyken arayüz dilini değiştirme
 
 ## Çıkış koşulu
 Desteklenen uygulamalarda kontrollü iş akışı çalışıyor.
