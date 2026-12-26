@@ -35,6 +35,9 @@ type Health struct {
 	Detail  string `json:"detail,omitempty"`
 }
 
+// MaxSeed kabul edilen en büyük tohumdur.
+const MaxSeed = 1<<32 - 1
+
 // Request tek bir ses üretimidir.
 type Request struct {
 	Text     string
@@ -43,6 +46,7 @@ type Request struct {
 	VoiceRef string // referans ses dosyasının tam yolu; boşsa motorun kendi sesi
 	Output   string // yazılacak WAV dosyasının tam yolu; klasörü var olmalı
 	Timeout  time.Duration
+	Seed     *int64 // rastgelelik tohumu, 0 ile MaxSeed arası; nil ise motor seçer
 	// Progress her parçadan önce çağrılır; nil olabilir. Beklemeden dönmelidir.
 	Progress func(chunk, chunks int)
 }
@@ -58,6 +62,8 @@ func (r Request) Validate() error {
 		return core.Errorf(core.KindInput, "metin %d karakterden uzun", MaxTextChars)
 	case !slices.Contains(Languages, r.Language):
 		return core.Errorf(core.KindUsage, "desteklenmeyen dil %q; seçenekler: %s", r.Language, strings.Join(Languages, ", "))
+	case r.Seed != nil && (*r.Seed < 0 || *r.Seed > MaxSeed):
+		return core.Errorf(core.KindUsage, "tohum 0 ile %d arasında olmalı", int64(MaxSeed))
 	case r.Timeout < 0:
 		return core.Errorf(core.KindUsage, "zaman aşımı negatif olamaz")
 	case !filepath.IsAbs(r.Output) || !strings.EqualFold(filepath.Ext(r.Output), ".wav"):

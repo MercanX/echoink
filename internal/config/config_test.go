@@ -31,9 +31,11 @@ func TestLoadPartialAndBOM(t *testing.T) {
 		data string
 		want Settings
 	}{
-		"dosya yok": {"", Settings{"tr", "base", "cuda", ""}},
-		"kısmi":     {`{"language":"fr"}`, Settings{"fr", "base", "cuda", ""}},
-		"BOM":       {"\xef\xbb\xbf" + `{"tts_device":"cpu","voice":"Işıl"}`, Settings{"tr", "base", "cpu", "Işıl"}},
+		"dosya yok": {"", Settings{Language: "tr", STTModel: "base", TTSDevice: "cuda"}},
+		"kısmi":     {`{"language":"fr"}`, Settings{Language: "fr", STTModel: "base", TTSDevice: "cuda"}},
+		"BOM":       {"\xef\xbb\xbf" + `{"tts_device":"cpu","voice":"Işıl"}`, Settings{Language: "tr", STTModel: "base", TTSDevice: "cpu", Voice: "Işıl"}},
+		"yeni alanlar": {`{"microphone":"{0.0.1}.ğ","stt_threads":6}`,
+			Settings{Language: "tr", STTModel: "base", TTSDevice: "cuda", Microphone: "{0.0.1}.ğ", STTThreads: 6}},
 	} {
 		if got, err := store(t, tc.data).Load(); err != nil || got != tc.want {
 			t.Errorf("%s: %+v, %v", name, got, err)
@@ -42,7 +44,7 @@ func TestLoadPartialAndBOM(t *testing.T) {
 }
 
 func TestBrokenFileIsKeptUntilReset(t *testing.T) {
-	for _, data := range []string{"{bozuk", `{"language":"de"}`, `{"stt_model":""}`, `{"voice":5}`} {
+	for _, data := range []string{"{bozuk", `{"language":"de"}`, `{"stt_model":""}`, `{"voice":5}`, `{"stt_threads":-1}`} {
 		s := store(t, data)
 		if _, err := s.Load(); core.KindOf(err) != core.KindInput || !strings.Contains(err.Error(), "settings reset") {
 			t.Errorf("%s: Load %v", data, err)

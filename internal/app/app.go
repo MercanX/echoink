@@ -2,10 +2,10 @@
 // yazıdan sese, ses profilleri, iptal ve kapanış. Arayüz kodu motorlara doğrudan
 // erişmez, bu paketi kullanır.
 //
-// Uzun süren çağrılar (Transcribe, Speak, Engines, Models, PlayVoice, PlayFile)
-// bitene kadar bekler; arayüz onları ayrı goroutine'de çağırır ve ctx ile iptal
+// Uzun süren çağrılar (Transcribe, Speak, Record, InstallModel, Engines, Models,
+// PlayVoice, PlayFile) bitene kadar bekler; arayüz onları ayrı goroutine'de çağırır ve ctx ile iptal
 // eder. Bütün metotlar aynı anda farklı goroutine'lerden çağrılabilir. Hataların
-// türü core.KindOf ile okunur.
+// türü core.KindOf, çeviri için kararlı kodu core.CodeOf ile okunur.
 package app
 
 import (
@@ -49,9 +49,11 @@ type STTRequest struct {
 	Audio    audio.Clip // audio.ReadWAV veya audio.Record sonucu
 	Language string     // "tr", "fr", "en" veya "auto"
 	Model    string
-	Threads  int           // 0 ise en çok 4
+	Threads  int           // 0 ise ayar; ayar da 0 ise en çok 4
 	Timeout  time.Duration // 0 ise 10 dakika
 	NoWords  bool          // kelime listesini motora verme
+	// Translate metni konuşma dilinde değil İngilizce ister.
+	Translate bool
 }
 
 // STTResult transkript ve ölçülen süredir.
@@ -61,6 +63,7 @@ type STTResult struct {
 	Audio      time.Duration
 	Elapsed    time.Duration
 	Warnings   []string
+	Notices    []core.Notice // Warnings'in kodlu hali
 }
 
 // Stage bir ses üretiminin aşamasıdır.
@@ -87,6 +90,7 @@ type TTSRequest struct {
 	Device   string // "cuda" veya "cpu"; boşsa ayar
 	Output   string // .wav dosyası; varsa başarıda üzerine yazılır
 	Timeout  time.Duration
+	Seed     *int64 // 0 ile tts.MaxSeed arası; nil ise motor seçer
 	// Progress nil olabilir. Beklemeden dönmeli ve App metodu çağırmamalıdır.
 	Progress func(Progress)
 }
@@ -101,6 +105,7 @@ type TTSResult struct {
 	Elapsed  time.Duration // üretim; model yükleme ve sıra bekleme hariç
 	Chunks   int
 	Warnings []string
+	Notices  []core.Notice // Warnings'in kodlu hali
 }
 
 // EngineStatus bir motorun durumudur.
@@ -145,6 +150,10 @@ type App struct {
 	// STT işlemcide, TTS çoğunlukla ekran kartında çalışır; uzun bir ses üretimi
 	// dikteyi bekletmesin diye kuyrukları ayrıdır.
 	sttQueue, ttsQueue core.Queue
+
+	// Testler mikrofonu açmasın diye alandır.
+	devices    func() ([]audio.Device, error)
+	recordFrom func(ctx context.Context, deviceID string, stop <-chan struct{}, maxDur time.Duration) (audio.Clip, error)
 }
 
 // Open standart veri klasörünü kullanır. Klasör oluşturmaz, motor başlatmaz.
@@ -170,6 +179,9 @@ func OpenAt(home string) (*App, error) {
 		config:   config.Store{Dir: filepath.Join(home, "config")},
 		voices:   voice.Store{Dir: filepath.Join(home, "voices")},
 		speaking: map[*speaking]struct{}{},
+
+		devices:    audio.Devices,
+		recordFrom: audio.RecordFrom,
 	}
 	a.ctx, a.cancel = context.WithCancel(context.Background())
 	a.whisper.CleanTemp()
@@ -235,9 +247,32 @@ func (a *App) UpdateSettings(fn func(*Settings)) (Settings, error) {
 	a.settings.Lock()
 	defer a.settings.Unlock()
 	return a.config.Update(func(s *Settings) error {
+		old := *s
 		fn(s)
+		if err := a.checkHardware(old, *s); err != nil {
+			return err
+		}
 		return a.checkSettings(*s)
 	})
+}
+
+// checkHardware yalnız değişen değerleri denetler: mikrofonu çıkarılmış veya
+// ayarı başka bilgisayardan gelmiş kullanıcı öbür ayarlarını değiştirebilsin.
+func (a *App) checkHardware(old, s Settings) error {
+	if s.STTThreads != old.STTThreads && s.STTThreads > runtime.NumCPU() {
+		return core.CodedErrorf(core.CodeThreadsInvalid, core.KindUsage, "iş parçacığı sayısı en çok %d olabilir", runtime.NumCPU())
+	}
+	if s.Microphone == old.Microphone || s.Microphone == "" {
+		return nil
+	}
+	list, err := a.devices()
+	if err != nil {
+		return err
+	}
+	if !slices.ContainsFunc(list, func(d audio.Device) bool { return d.ID == s.Microphone }) {
+		return core.CodedErrorf(core.CodeMicrophoneNotFound, core.KindDevice, "seçilen mikrofon takılı değil")
+	}
+	return nil
 }
 
 // ResetSettings ayarları varsayılana döndürür; bozuk dosyayı onarmanın yoludur ve
@@ -251,7 +286,7 @@ func (a *App) ResetSettings() (s Settings, backup string, err error) {
 
 func (a *App) checkSettings(s Settings) error {
 	if !slices.ContainsFunc(a.whisper.Manifest.Models.Files, func(m stt.Model) bool { return m.Name == s.STTModel }) {
-		return core.Errorf(core.KindUsage, "bilinmeyen STT modeli %q", s.STTModel)
+		return core.CodedErrorf(core.CodeModelUnknown, core.KindUsage, "bilinmeyen STT modeli %q", s.STTModel)
 	}
 	if s.Voice != "" {
 		if _, err := a.voices.Get(s.Voice); err != nil {
@@ -325,13 +360,16 @@ func (a *App) sttRequest(req STTRequest) (stt.Request, *STTResult, error) {
 	if err != nil {
 		return stt.Request{}, nil, err
 	}
-	out := &STTResult{Model: orDefault(req.Model, s.STTModel), Audio: req.Audio.Duration(), Warnings: []string{}}
+	out := &STTResult{Model: orDefault(req.Model, s.STTModel), Audio: req.Audio.Duration(), Warnings: []string{}, Notices: []core.Notice{}}
 	r := stt.Request{
 		Audio: req.Audio, Model: out.Model, Language: orDefault(req.Language, s.Language),
-		Threads: req.Threads, Runs: 1, Timeout: req.Timeout,
+		Threads: req.Threads, Runs: 1, Timeout: req.Timeout, Translate: req.Translate,
 	}
 	if r.Threads == 0 {
-		r.Threads = min(4, runtime.NumCPU())
+		if r.Threads = s.STTThreads; r.Threads == 0 {
+			r.Threads = 4
+		}
+		r.Threads = min(r.Threads, runtime.NumCPU())
 	}
 	if r.Timeout == 0 {
 		r.Timeout = 10 * time.Minute
@@ -343,7 +381,8 @@ func (a *App) sttRequest(req STTRequest) (stt.Request, *STTResult, error) {
 		}
 		var unsupported, overflow []string
 		r.Prompt, unsupported, overflow = stt.WordPrompt(words)
-		out.Warnings = append(out.Warnings, stt.WordWarnings(unsupported, overflow)...)
+		out.Notices = append(out.Notices, stt.WordNotices(unsupported, overflow)...)
+		out.Warnings = messages(out.Notices)
 	}
 	return r, out, nil
 }
@@ -362,10 +401,11 @@ func (a *App) Speak(ctx context.Context, req TTSRequest) (_ *TTSResult, failure 
 	if err != nil {
 		return nil, err
 	}
-	out := &TTSResult{Device: orDefault(req.Device, s.TTSDevice), Warnings: []string{}}
-	r := tts.Request{Text: req.Text, Device: out.Device, Timeout: req.Timeout}
+	out := &TTSResult{Device: orDefault(req.Device, s.TTSDevice), Warnings: []string{}, Notices: []core.Notice{}}
+	r := tts.Request{Text: req.Text, Device: out.Device, Timeout: req.Timeout, Seed: req.Seed}
 	if out.Device == tts.DeviceCPU {
-		out.Warnings = append(out.Warnings, CPUWarning)
+		out.Notices = append(out.Notices, core.Notice{Code: NoticeCPUSlow, Message: CPUWarning})
+		out.Warnings = messages(out.Notices)
 	}
 	r.Language = orDefault(req.Language, s.Language)
 	if name := orDefault(req.Voice, s.Voice); name != "" && name != BuiltinVoice {
@@ -555,9 +595,19 @@ func (a *App) RenameVoice(from, to string) (Voice, error) {
 	return p, err
 }
 
-// RenameVoiceWithWarnings profili yeniden adlandırır; ayarda seçiliyse ayarı da
-// günceller. Ad değişti ama ayar güncellenemediyse hata değil uyarı döner.
+// RenameVoiceWithWarnings, RenameVoiceNotices gibidir ama uyarıların yalnız
+// metnini verir.
 func (a *App) RenameVoiceWithWarnings(from, to string) (Voice, []string, error) {
+	p, notices, err := a.RenameVoiceNotices(from, to)
+	if err != nil {
+		return p, nil, err
+	}
+	return p, messages(notices), nil
+}
+
+// RenameVoiceNotices profili yeniden adlandırır; ayarda seçiliyse ayarı da
+// günceller. Ad değişti ama ayar güncellenemediyse hata değil uyarı döner.
+func (a *App) RenameVoiceNotices(from, to string) (Voice, []core.Notice, error) {
 	a.profiles.Lock()
 	defer a.profiles.Unlock()
 	p, err := a.voices.Rename(from, to)
@@ -573,11 +623,21 @@ func (a *App) RemoveVoice(name string) error {
 	return err
 }
 
-// RemoveVoiceWithWarnings profili ve ses örneğini kalıcı olarak siler; ayarda
+// RemoveVoiceWithWarnings, RemoveVoiceNotices gibidir ama uyarıların yalnız
+// metnini verir.
+func (a *App) RemoveVoiceWithWarnings(name string) ([]string, error) {
+	notices, err := a.RemoveVoiceNotices(name)
+	if err != nil {
+		return nil, err
+	}
+	return messages(notices), nil
+}
+
+// RemoveVoiceNotices profili ve ses örneğini kalıcı olarak siler; ayarda
 // seçiliyse motorun kendi sesine dönülür. Önce bu App'te profili kullanan
 // üretimleri keser ve bitmelerini bekler. Daha önce tamamlanmış ses dosyalarına
 // dokunmaz. Profil silindi ama ayar güncellenemediyse hata değil uyarı döner.
-func (a *App) RemoveVoiceWithWarnings(name string) ([]string, error) {
+func (a *App) RemoveVoiceNotices(name string) ([]core.Notice, error) {
 	a.profiles.Lock()
 	defer a.profiles.Unlock()
 	p, err := a.voices.Find(name)
@@ -593,7 +653,7 @@ func (a *App) RemoveVoiceWithWarnings(name string) ([]string, error) {
 
 // replaceVoice ayarda from seçiliyse to yapar. Profil işlemi bu sırada zaten
 // yapılmıştır; bu yüzden sorun uyarı olarak döner. Uyarı yoksa liste boştur.
-func (a *App) replaceVoice(from, to string) []string {
+func (a *App) replaceVoice(from, to string) []core.Notice {
 	a.settings.Lock()
 	defer a.settings.Unlock()
 	s, err := a.config.Load()
@@ -606,9 +666,9 @@ func (a *App) replaceVoice(from, to string) []string {
 		})
 	}
 	if err != nil {
-		return []string{"profil işlemi yapıldı ama ayardaki profil seçimi güncellenemedi: " + err.Error()}
+		return []core.Notice{{Code: NoticeVoiceNotUpdated, Message: "profil işlemi yapıldı ama ayardaki profil seçimi güncellenemedi: " + err.Error()}}
 	}
-	return []string{}
+	return []core.Notice{}
 }
 
 // PlayVoice profilin örneğini çalar; ctx iptali sesi keser.

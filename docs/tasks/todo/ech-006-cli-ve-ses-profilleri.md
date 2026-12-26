@@ -9,6 +9,7 @@
 - [x] Dosya ve stdin girdisi, UTF-8, boşluklu yollar, JSON çıktı
 - [ ] Profil ekleme, dinleme, yeniden adlandırma, silme; izin onayı (yazıldı; hoparlörden dinleme ve gerçek ses örneği NOT RUN)
 - [x] Bozuk ayar dosyası, yarım kalan ekleme, iptal ve kapanış yolları (taklit worker ile sınandı; gerçek motorla NOT RUN)
+- [ ] Mikrofon seçimi, model kurma, iş parçacığı ayarı, İngilizceye çeviri, seed, pano, kodlu hatalar, Lab özeti (yazıldı ve taklitlerle sınandı; gerçek mikrofon, indirme, pano ve motorla NOT RUN)
 - [ ] Türkçe harfli kelime ipuçları (motorun desteklediği yol doğrulanmadı; bugün atlanıp uyarı yazılıyor)
 - [ ] Uygulama açıkken isteği arka plan sürecine iletme (açık)
 - [x] Uygulama kapalıyken motoru kontrollü başlatıp kapatma

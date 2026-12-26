@@ -24,7 +24,14 @@ type Settings struct {
 	STTModel  string `json:"stt_model"`  // ör. "base"
 	TTSDevice string `json:"tts_device"` // "cuda" veya "cpu"
 	Voice     string `json:"voice"`      // ses profili adı; boşsa motorun kendi sesi
+
+	Microphone string `json:"microphone"`  // audio.Device.ID; boşsa Windows'un varsayılanı
+	STTThreads int    `json:"stt_threads"` // whisper iş parçacığı; 0 ise uygulama seçer
 }
+
+// maxThreads yalnız bozuk değeri ayıklar; makinenin çekirdek sayısına app bakar,
+// çünkü ayar dosyası daha güçlü bir bilgisayardan gelmiş olabilir.
+const maxThreads = 1024
 
 // Default geçici varsayılanlardır; STT modeli ve aygıt ECH-004'te kesinleşir.
 func Default() Settings {
@@ -41,6 +48,8 @@ func (s Settings) Validate() error {
 		return core.Errorf(core.KindUsage, "STT modeli boş olamaz")
 	case !slices.Contains(tts.Devices, s.TTSDevice):
 		return core.Errorf(core.KindUsage, "desteklenmeyen TTS aygıtı %q; seçenekler: %s", s.TTSDevice, strings.Join(tts.Devices, ", "))
+	case s.STTThreads < 0 || s.STTThreads > maxThreads:
+		return core.CodedErrorf(core.CodeThreadsInvalid, core.KindUsage, "geçersiz iş parçacığı sayısı %d", s.STTThreads)
 	}
 	return nil
 }

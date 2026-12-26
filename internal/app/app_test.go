@@ -400,12 +400,14 @@ func TestClosedAppRejectsWork(t *testing.T) {
 			_, err := a.Speak(ctx, TTSRequest{Text: "a", Output: filepath.Join(dir, "a.wav")})
 			return err
 		},
-		"Transcribe": func() error { _, err := a.Transcribe(ctx, STTRequest{}); return err },
-		"CheckSTT":   func() error { return a.CheckSTT(ctx, STTRequest{}) },
-		"Engines":    func() error { _, err := a.Engines(ctx); return err },
-		"Models":     func() error { _, err := a.Models(ctx); return err },
-		"PlayVoice":  func() error { return a.PlayVoice(ctx, "Ses") },
-		"PlayFile":   func() error { return a.PlayFile(ctx, wav) },
+		"Transcribe":   func() error { _, err := a.Transcribe(ctx, STTRequest{}); return err },
+		"CheckSTT":     func() error { return a.CheckSTT(ctx, STTRequest{}) },
+		"Engines":      func() error { _, err := a.Engines(ctx); return err },
+		"Models":       func() error { _, err := a.Models(ctx); return err },
+		"PlayVoice":    func() error { return a.PlayVoice(ctx, "Ses") },
+		"PlayFile":     func() error { return a.PlayFile(ctx, wav) },
+		"Record":       func() error { _, err := a.Record(ctx, nil, time.Second); return err },
+		"InstallModel": func() error { return a.InstallModel(ctx, "base", nil) },
 	} {
 		if err := call(); core.KindOf(err) != core.KindCanceled {
 			t.Errorf("%s = %v", name, err)

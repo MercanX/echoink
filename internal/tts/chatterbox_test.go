@@ -84,7 +84,12 @@ func fakeWorker(mode string) {
 				continue
 			}
 			_ = os.Remove(out + ".partial")
-			_ = os.WriteFile(out, []byte(device+"|"+m["text"].(string)+"|"+m["voice_ref"].(string)), 0o600)
+			body := device + "|" + m["text"].(string) + "|" + m["voice_ref"].(string)
+			if seed, ok := m["seed"]; ok {
+				b, _ := json.Marshal(seed)
+				body += "|" + string(b)
+			}
+			_ = os.WriteFile(out, []byte(body), 0o600)
 			say(map[string]any{"id": id, "ok": true, "output": out, "chunks": 1, "elapsed_seconds": 0.5, "audio_seconds": 1.5, "sample_rate": 24000})
 		case "cancel":
 			if mode != "deaf" {
@@ -137,6 +142,26 @@ func assertNoPartial(t *testing.T, r Request) {
 	t.Helper()
 	if _, err := os.Stat(r.Output + ".partial"); !os.IsNotExist(err) {
 		t.Errorf("yarım dosya kaldı: %v", err)
+	}
+}
+
+func TestSeed(t *testing.T) {
+	c, r := setup(t, "ok")
+	for _, seed := range []int64{0, 42} { // 0 da geçerli bir tohumdur
+		r.Seed = &seed
+		if _, err := c.Synthesize(context.Background(), r); err != nil {
+			t.Fatal(err)
+		}
+		want := map[int64]string{0: "cuda|Işık açık||0", 42: "cuda|Işık açık||42"}[seed]
+		if b, _ := os.ReadFile(r.Output); string(b) != want {
+			t.Errorf("istek = %q, beklenen %q", b, want)
+		}
+	}
+	for _, seed := range []int64{-1, 4294967296} {
+		r.Seed = &seed
+		if _, err := c.Synthesize(context.Background(), r); core.KindOf(err) != core.KindUsage {
+			t.Errorf("tohum %d: %v", seed, err)
+		}
 	}
 }
 

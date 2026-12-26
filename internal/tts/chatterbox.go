@@ -280,10 +280,14 @@ func (c *Chatterbox) Synthesize(ctx context.Context, req Request) (*Result, erro
 	}
 	ctx, stop := context.WithTimeout(ctx, timeout)
 	defer stop()
-	data, err := w.call(ctx, map[string]any{
+	msg := map[string]any{
 		"op": "synthesize", "text": req.Text, "language": req.Language,
 		"output": req.Output, "voice_ref": req.VoiceRef,
-	}, req.Progress, c.CancelGrace)
+	}
+	if req.Seed != nil {
+		msg["seed"] = *req.Seed
+	}
+	data, err := w.call(ctx, msg, req.Progress, c.CancelGrace)
 	if err != nil {
 		if w.exited() {
 			_ = os.Remove(req.Output + ".partial")

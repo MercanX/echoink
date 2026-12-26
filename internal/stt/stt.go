@@ -35,6 +35,8 @@ type Request struct {
 	Timeout time.Duration
 	// Prompt motora ipucu olarak verilen başlangıç metnidir (bkz. WordPrompt).
 	Prompt string
+	// Translate açıkça istenirse metin İngilizceye çevrilir.
+	Translate bool
 }
 
 // maxPromptChars geçici sınırdır; Whisper başlangıç metninin yalnız sınırlı bir
@@ -66,7 +68,22 @@ func WordPrompt(words []string) (prompt string, unsupported, overflow []string) 
 // WordWarnings WordPrompt'un atladığı kelimeleri kullanıcıya anlatır.
 func WordWarnings(unsupported, overflow []string) []string {
 	list := []string{}
-	add := func(reason string, words []string) {
+	for _, n := range WordNotices(unsupported, overflow) {
+		list = append(list, n.Message)
+	}
+	return list
+}
+
+// Kelime listesi uyarılarının kodları.
+const (
+	NoticeWordsUnsupported = "words_unsupported"
+	NoticeWordsOverflow    = "words_overflow"
+)
+
+// WordNotices, WordWarnings'in kodlu biçimidir.
+func WordNotices(unsupported, overflow []string) []core.Notice {
+	list := []core.Notice{}
+	add := func(code, reason string, words []string) {
 		if len(words) == 0 {
 			return
 		}
@@ -74,10 +91,10 @@ func WordWarnings(unsupported, overflow []string) []string {
 		if len(words) > 10 {
 			shown += ", …"
 		}
-		list = append(list, fmt.Sprintf("motora verilmeyen %d kelime (%s): %s", len(words), reason, shown))
+		list = append(list, core.Notice{Code: code, Message: fmt.Sprintf("motora verilmeyen %d kelime (%s): %s", len(words), reason, shown)})
 	}
-	add("yalnız İngilizce harf desteklenir", unsupported)
-	add(fmt.Sprintf("liste %d karakter sınırını aşıyor", maxPromptChars), overflow)
+	add(NoticeWordsUnsupported, "yalnız İngilizce harf desteklenir", unsupported)
+	add(NoticeWordsOverflow, fmt.Sprintf("liste %d karakter sınırını aşıyor", maxPromptChars), overflow)
 	return list
 }
 

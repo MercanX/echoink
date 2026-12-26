@@ -2,11 +2,13 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -55,20 +57,27 @@ func state(ready bool) string {
 func (a *app) stt(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("stt", flag.ContinueOnError)
 	file := fs.String("file", "", "çevrilecek WAV `dosyası`; - ise stdin")
-	rec := fs.Bool("record", false, "varsayılan mikrofondan kaydet; Enter kaydı bitirir, Ctrl+C iptal eder")
+	rec := fs.Bool("record", false, "mikrofondan kaydet; Enter kaydı bitirir, Ctrl+C iptal eder")
+	mic := fs.String("mic", "", "mikrofon `kimliği` (bkz. microphones list); boşsa ayar, - ise Windows varsayılanı")
 	limit := fs.Int("record-seconds", 60, "en uzun kayıt süresi, saniye")
 	lang := fs.String("lang", "", "konuşma dili: "+strings.Join(stt.Languages, ", ")+"; boşsa ayar")
 	model := fs.String("model", "", "STT modeli; boşsa ayar")
-	threads := fs.Int("threads", min(4, runtime.NumCPU()), "iş parçacığı sayısı")
+	threads := fs.Int("threads", 0, "iş parçacığı sayısı; verilmezse ayar")
+	translate := fs.Bool("translate", false, "metni konuşma dilinde değil İngilizceye çevirerek ver")
+	clipboard := fs.Bool("clipboard", false, "metni panoya da koy")
 	timeout := fs.Duration("timeout", 10*time.Minute, "zaman aşımı")
 	noWords := fs.Bool("no-words", false, "kelime listesini motora verme")
 	if err := a.parse(fs, args); err != nil {
 		return ignoreHelp(err)
 	}
+	threadsGiven := false
+	fs.Visit(func(f *flag.Flag) { threadsGiven = threadsGiven || f.Name == "threads" })
 	switch {
 	case (*file == "") == !*rec:
 		return core.Errorf(core.KindUsage, "--file veya --record seçeneklerinden yalnız birini verin")
-	case *threads < 1 || *threads > runtime.NumCPU():
+	case *mic != "" && !*rec:
+		return core.Errorf(core.KindUsage, "--mic yalnız --record ile kullanılır")
+	case threadsGiven && (*threads < 1 || *threads > runtime.NumCPU()):
 		return core.Errorf(core.KindUsage, "--threads 1 ile %d arasında olmalı", runtime.NumCPU())
 	case *timeout <= 0:
 		return core.Errorf(core.KindUsage, "--timeout sıfırdan büyük olmalı")
@@ -80,14 +89,18 @@ func (a *app) stt(ctx context.Context, args []string) error {
 		return err
 	}
 	defer s.Close()
-	req := service.STTRequest{Language: *lang, Model: *model, Threads: *threads, Timeout: *timeout, NoWords: *noWords}
+	req := service.STTRequest{Language: *lang, Model: *model, Threads: *threads, Timeout: *timeout, NoWords: *noWords, Translate: *translate}
 	// Kullanıcı boşuna konuşmasın diye motor ve ayarlar sesten önce denetlenir.
 	if err := s.CheckSTT(ctx, req); err != nil {
 		return err
 	}
 	switch {
 	case *rec:
-		req.Audio, err = a.record(ctx, time.Duration(*limit)*time.Second)
+		from := recorder(s.Record) // ayardaki mikrofon
+		if *mic != "" {
+			from = fromMic(*mic)
+		}
+		req.Audio, err = a.record(ctx, time.Duration(*limit)*time.Second, from)
 	case *file == "-":
 		req.Audio, _, err = audio.DecodeFrom(a.in)
 	default:
@@ -100,11 +113,31 @@ func (a *app) stt(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	return a.sttResult(r, *translate, *clipboard)
+}
+
+// sttResult sonucu yazar. Pano hatasında metin kaybolmaz: yine çıktıya yazılır,
+// JSON'a "error" eklenir ve hata döner.
+func (a *app) sttResult(r *service.STTResult, translated, clipboard bool) error {
 	a.warn(r.Warnings)
-	return a.result(map[string]any{
+	v := map[string]any{
 		"text": r.Transcript.Text, "language": r.Transcript.Language, "segments": r.Transcript.Segments,
-		"model": r.Model, "audio_ms": r.Audio.Milliseconds(), "elapsed_ms": r.Elapsed.Milliseconds(), "warnings": r.Warnings,
-	}, r.Transcript.Text+"\n")
+		"model": r.Model, "audio_ms": r.Audio.Milliseconds(), "elapsed_ms": r.Elapsed.Milliseconds(),
+		"warnings": r.Warnings, "notices": r.Notices, "translated": translated, "copied": false,
+	}
+	var failure error
+	if clipboard {
+		if err := a.copy(r.Transcript.Text); err != nil {
+			failure = core.CodedErrorf(core.CodeClipboardFailed, core.KindInternal, "metin panoya konamadı: %w", err)
+			v["error"] = errorInfo(failure)
+		} else {
+			v["copied"] = true
+		}
+	}
+	if err := a.result(v, r.Transcript.Text+"\n"); err != nil {
+		return err
+	}
+	return failure
 }
 
 // inputText --text veya --input ile verilen metni döndürür.
@@ -134,6 +167,15 @@ func (a *app) tts(ctx context.Context, args []string) error {
 	voice := fs.String("voice", "", "ses profili; boşsa ayar, - ise motorun kendi sesi")
 	device := fs.String("device", "", "aygıt: "+strings.Join(tts.Devices, ", ")+"; boşsa ayar")
 	timeout := fs.Duration("timeout", 0, "üretim zaman aşımı; 0 ise cuda 30 dk, cpu 3 saat")
+	var seed *int64
+	fs.Func("seed", fmt.Sprintf("rastgelelik `tohumu`, 0 ile %d arası; verilmezse motor seçer", int64(tts.MaxSeed)), func(s string) error {
+		n, err := strconv.ParseInt(s, 10, 64)
+		if err != nil {
+			return errors.New("tam sayı olmalı")
+		}
+		seed = &n
+		return nil
+	})
 	if err := a.parse(fs, args); err != nil {
 		return ignoreHelp(err)
 	}
@@ -147,7 +189,7 @@ func (a *app) tts(ctx context.Context, args []string) error {
 	}
 	defer s.Close()
 	r, err := s.Speak(ctx, service.TTSRequest{
-		Text: t, Language: *lang, Voice: *voice, Device: *device, Output: *output, Timeout: *timeout,
+		Text: t, Language: *lang, Voice: *voice, Device: *device, Output: *output, Timeout: *timeout, Seed: seed,
 		Progress: func(p service.Progress) {
 			switch p.Stage {
 			case service.StageLoading:
@@ -163,7 +205,7 @@ func (a *app) tts(ctx context.Context, args []string) error {
 	a.warn(r.Warnings)
 	return a.result(map[string]any{
 		"output": r.Output, "device": r.Device, "voice": r.Voice, "language": r.Language, "chunks": r.Chunks,
-		"audio_ms": r.Audio.Milliseconds(), "elapsed_ms": r.Elapsed.Milliseconds(), "warnings": r.Warnings,
+		"audio_ms": r.Audio.Milliseconds(), "elapsed_ms": r.Elapsed.Milliseconds(), "warnings": r.Warnings, "notices": r.Notices,
 	}, r.Output+"\n")
 }
 
@@ -172,7 +214,7 @@ func (a *app) voice(ctx context.Context, args []string) error {
 		return core.Errorf(core.KindUsage, "voice için alt komut verin: list, add, play, rename veya remove")
 	}
 	fs := flag.NewFlagSet("voice "+args[0], flag.ContinueOnError)
-	var name, to, sample, lang string
+	var name, to, sample, lang, consentLang string
 	var consent bool
 	if args[0] != "list" {
 		fs.StringVar(&name, "name", "", "profil adı")
@@ -182,7 +224,8 @@ func (a *app) voice(ctx context.Context, args []string) error {
 	case "add":
 		fs.StringVar(&sample, "sample", "", "ses örneği, WAV `dosyası` (5 sn - 2 dk)")
 		fs.StringVar(&lang, "lang", "tr", "örneğin dili: "+strings.Join(tts.Languages, ", "))
-		fs.BoolVar(&consent, "consent", false, "zorunlu açık izin beyanı: "+service.ConsentStatement)
+		fs.BoolVar(&consent, "consent", false, "zorunlu açık izin beyanı: "+service.ConsentStatement+" / "+service.ConsentText("en"))
+		fs.StringVar(&consentLang, "consent-lang", "tr", "onaylanan ve profille saklanan beyanın dili: tr, en")
 	case "rename":
 		fs.StringVar(&to, "to", "", "yeni ad")
 	default:
@@ -201,7 +244,7 @@ func (a *app) voice(ctx context.Context, args []string) error {
 	defer s.Close()
 	switch args[0] {
 	case "add":
-		p, err := s.AddVoice(service.NewVoice{Name: name, Language: lang, Sample: sample, Consent: consent})
+		p, err := s.AddVoice(service.NewVoice{Name: name, Language: lang, Sample: sample, Consent: consent, ConsentLanguage: consentLang})
 		if err != nil {
 			return err
 		}
@@ -251,7 +294,54 @@ func (a *app) engines(ctx context.Context, args []string) error {
 	})
 }
 
+func (a *app) microphones(ctx context.Context, args []string) error {
+	return a.list(ctx, "microphones list", args, func(s *service.App) (any, []string, error) {
+		list, err := s.Microphones()
+		rows := []string{}
+		for _, d := range list {
+			rows = append(rows, d.Name+"\t"+d.ID)
+		}
+		if err == nil && len(rows) == 0 {
+			fmt.Fprintln(a.err, "Takılı mikrofon yok.")
+		}
+		return map[string]any{"microphones": list}, rows, err
+	})
+}
+
+func (a *app) installModel(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("models install", flag.ContinueOnError)
+	name := fs.String("name", "", "internetten indirilip kurulacak STT modeli (bkz. models list)")
+	if err := a.parse(fs, args); err != nil {
+		return ignoreHelp(err)
+	}
+	if *name == "" {
+		return core.Errorf(core.KindUsage, "--name verin")
+	}
+	s, err := service.Open()
+	if err != nil {
+		return err
+	}
+	defer s.Close()
+	shown := int64(-1)
+	err = s.InstallModel(ctx, *name, func(done, total int64) {
+		if total <= 0 {
+			return
+		}
+		if step := done * 10 / total; step != shown {
+			shown = step
+			fmt.Fprintf(a.err, "İndiriliyor: %%%d (%d/%d MB)\n", step*10, done>>20, total>>20)
+		}
+	})
+	if err != nil {
+		return err
+	}
+	return a.result(map[string]any{"installed": *name}, "Kuruldu: "+*name+"\n")
+}
+
 func (a *app) models(ctx context.Context, args []string) error {
+	if len(args) > 0 && args[0] == "install" {
+		return a.installModel(ctx, args[1:])
+	}
 	return a.list(ctx, "models list", args, func(s *service.App) (any, []string, error) {
 		list, err := s.Models(ctx)
 		rows := []string{}
@@ -290,8 +380,11 @@ func (a *app) settings(args []string) error {
 		return core.Errorf(core.KindUsage, "settings için alt komut verin: show, set veya reset")
 	}
 	fs := flag.NewFlagSet("settings "+args[0], flag.ContinueOnError)
-	var lang, model, device, voice string
+	var lang, model, device, voice, mic string
+	var threads int
 	if args[0] == "set" {
+		fs.StringVar(&mic, "microphone", "", "mikrofon `kimliği` (bkz. microphones list); - ise Windows varsayılanı")
+		fs.IntVar(&threads, "threads", 0, "STT iş parçacığı sayısı; 0 ise uygulama seçer")
 		fs.StringVar(&lang, "lang", "", "dil: "+strings.Join(stt.Languages, ", "))
 		fs.StringVar(&model, "stt-model", "", "STT modeli")
 		fs.StringVar(&device, "tts-device", "", "TTS aygıtı: "+strings.Join(tts.Devices, ", "))
@@ -331,6 +424,12 @@ func (a *app) settings(args []string) error {
 					v.STTModel = model
 				case "tts-device":
 					v.TTSDevice = device
+				case "microphone":
+					if v.Microphone = mic; mic == "-" {
+						v.Microphone = ""
+					}
+				case "threads":
+					v.STTThreads = threads
 				case "voice":
 					if v.Voice = voice; voice == service.BuiltinVoice {
 						v.Voice = ""
@@ -343,8 +442,16 @@ func (a *app) settings(args []string) error {
 		return err
 	}
 	result["settings"] = v
+	micText, threadsText := v.Microphone, strconv.Itoa(v.STTThreads)
+	if micText == "" {
+		micText = "(Windows varsayılanı)"
+	}
+	if v.STTThreads == 0 {
+		threadsText = "(uygulama seçer)"
+	}
 	return a.result(result, table(
-		"lang\t"+v.Language, "stt-model\t"+v.STTModel, "tts-device\t"+v.TTSDevice, "voice\t"+orNone(v.Voice), "kelime listesi\t"+s.WordsFile()))
+		"lang\t"+v.Language, "stt-model\t"+v.STTModel, "tts-device\t"+v.TTSDevice, "voice\t"+orNone(v.Voice),
+		"microphone\t"+micText, "threads\t"+threadsText, "kelime listesi\t"+s.WordsFile()))
 }
 
 func orNone(s string) string {

@@ -57,6 +57,42 @@ type Experiment struct {
 type ErrorInfo struct {
 	Kind    core.Kind `json:"kind"`
 	Message string    `json:"message"`
+	Code    string    `json:"code,omitempty"` // bkz. core.CodeOf; eski kayıtlarda yok
+}
+
+// Summary deneyin içeriksiz özetidir: transkript, kelime ipucu, dosya yolu ve
+// hata iletisi taşımaz.
+type Summary struct {
+	ID         string    `json:"id"`
+	Time       time.Time `json:"time"`
+	Kind       string    `json:"kind"`
+	Status     string    `json:"status"`
+	ErrorKind  core.Kind `json:"error_kind,omitempty"`
+	ErrorCode  string    `json:"error_code,omitempty"`
+	Engine     string    `json:"engine"`
+	Model      string    `json:"model"`
+	Quant      string    `json:"quantization"`
+	Device     string    `json:"device"`
+	Language   string    `json:"language"`
+	Threads    int       `json:"threads"`
+	Source     string    `json:"source"`
+	Runs       []Run     `json:"runs"`
+	Metrics    Metrics   `json:"metrics"`
+	TextVaries bool      `json:"text_varies"`
+	Characters int       `json:"characters,omitempty"`
+}
+
+// Summary deneyin içeriksiz özetini döndürür.
+func (e Experiment) Summary() Summary {
+	s := Summary{
+		ID: e.ID, Time: e.Time, Kind: e.Kind, Status: e.Status, Engine: e.Engine, Model: e.Model, Quant: e.Quant,
+		Device: e.Device, Language: e.Language, Threads: e.Threads, Source: e.Source, Runs: e.Runs,
+		Metrics: e.Metrics, TextVaries: e.TextVaries, Characters: e.Characters,
+	}
+	if e.Error != nil {
+		s.ErrorKind, s.ErrorCode = e.Error.Kind, e.Error.Code
+	}
+	return s
 }
 
 // Run tek çağrıdır. "cold" süreç açılışını ve model yüklemesini içerir; "warm"
@@ -156,7 +192,7 @@ func newExperiment(eng *stt.Whisper, sys diag.System, o STTOptions, model string
 
 func (e *Experiment) setError(err error, started bool) {
 	kind := core.KindOf(err)
-	e.Error = &ErrorInfo{Kind: kind, Message: err.Error()}
+	e.Error = &ErrorInfo{Kind: kind, Message: err.Error(), Code: core.CodeOf(err)}
 	switch {
 	case !started, kind == core.KindNotReady, kind == core.KindUsage:
 		e.Status = core.NotRun

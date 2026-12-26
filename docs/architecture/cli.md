@@ -6,18 +6,22 @@
 echoink --help
 echoink doctor [--json]
 echoink stt --file "kayıt.wav" --lang tr --json
-echoink stt --record --record-seconds 60
+echoink stt --record --record-seconds 60 --mic "KİMLİK"
+echoink stt --file "kayıt.wav" --translate --clipboard
+echoink microphones list
 echoink tts --text "Merhaba dünya." --lang tr --output "merhaba.wav"
-echoink tts --input "metin.txt" --voice "Benim sesim" --output "metin.wav" --json
-echoink voice add --name "Benim sesim" --sample "örnek.wav" --lang tr --consent
+echoink tts --input "metin.txt" --voice "Benim sesim" --output "metin.wav" --seed 42 --json
+echoink voice add --name "Benim sesim" --sample "örnek.wav" --lang tr --consent --consent-lang tr
 echoink voice list
 echoink voice play --name "Benim sesim"
 echoink voice rename --name "Benim sesim" --to "Yeni ad"
 echoink voice remove --name "Yeni ad"
 echoink engines list
 echoink models list
+echoink models install --name base
 echoink settings show
 echoink settings set --lang tr --stt-model base --tts-device cuda --voice "Benim sesim"
+echoink settings set --microphone "KİMLİK" --threads 4
 echoink settings reset
 echoink lab stt --file "kayıt.wav" --lang tr --reference "metin.txt" --words "kelimeler.txt" --json
 echoink lab tts --text "Merhaba dünya." --lang tr --device cuda --runs 2
@@ -32,8 +36,9 @@ Bütün seçenekler: komutun sonuna `--help`. Hepsi `--json` kabul eder.
 
 | Komut | JSON alanları |
 |---|---|
-| `stt` | `text`, `language`, `segments`, `model`, `audio_ms`, `elapsed_ms`, `warnings` |
-| `tts` | `output`, `device`, `voice`, `language`, `chunks`, `audio_ms`, `elapsed_ms`, `warnings` |
+| `stt` | `text`, `language`, `segments`, `model`, `audio_ms`, `elapsed_ms`, `warnings`, `notices`, `translated`, `copied` |
+| `tts` | `output`, `device`, `voice`, `language`, `chunks`, `audio_ms`, `elapsed_ms`, `warnings`, `notices` |
+| `microphones list`, `models install` | `microphones`, `installed` |
 | `voice list` / `add`, `rename` / `play` / `remove` | `voices` / `voice` / `played` / `removed`; `rename` ve `remove` ayrıca `warnings` |
 | `engines list`, `models list` | `engines`, `models` |
 | `settings show`, `set`, `reset` | `settings`, `words_file`; `reset` ayrıca `backup` (eski dosya yoksa boş) |
@@ -48,10 +53,16 @@ Bütün seçenekler: komutun sonuna `--help`. Hepsi `--json` kabul eder.
 - Yalnız `[Bell]` gibi köşeli ses etiketinden oluşan bölümler metne alınmaz; konuşmayla karışık bölüm olduğu gibi kalır.
 - `doctor` çıkış kodu yalnız STT'nin hazır olmasına bağlıdır; TTS durumu JSON'da `tts_ready` alanındadır.
 - `lab tts` metni değil uzunluğunu kaydeder; WAV'lar veri klasöründeki `output/lab-tts` altındadır.
-- `--record` mikrofonu açar; Enter kaydı bitirir, Ctrl+C iptal eder.
+- `--record` mikrofonu açar; Enter kaydı bitirir, Ctrl+C iptal eder. `--mic` verilmezse `stt` ayardaki mikrofonu, `lab stt` Windows varsayılanını kullanır; `--mic -` Windows varsayılanıdır. Seçili mikrofon takılı değilse başka mikrofona geçilmez, 8 ile biter. `microphones list` mikrofonu açmaz.
+- `models install` modeli internetten indirir ([kurallar](security.md)); başka hiçbir komut model indirmez. Model kurulu ve sağlamsa ağa çıkmaz. Hata veya iptalde yarım dosya silinir; yeniden deneme baştan indirir.
+- `stt --threads` verilmezse ayar, ayar 0 ise 4 kullanılır (işlemci sayısını aşmaz). TTS'i etkilemez.
+- `stt --translate` metni İngilizce verir; varsayılan konuşulan dilde yazmaktır.
+- `stt --clipboard` metni panoya da koyar. Pano hatasında metin yine çıktıya yazılır, JSON'a `error` eklenir ve 1 ile biter.
+- `tts --seed` 0 ile 4294967295 arasıdır; aynı tohumun aynı sesi verdiği NOT RUN.
+- `voice add --consent-lang` onaylanan ve profille saklanan beyanın dilidir (`tr` veya `en`).
 - `lab stt` her modeli `--runs` kez çalıştırır; ilk çağrı soğuk, sonrakiler sıcak yazılır. Kayıtlar veri klasöründeki `lab` altındadır.
 - Deney kaydı ve JSON çıktısı transkripti içerir; CSV içermez. Metin ilk çağrınındır; tekrarlar farklı metin üretirse JSON'da `text_varies` doğru olur ve metin çıktısında uyarı yazılır.
-- `--json` ile hata da stdout'a `{"error":{"kind","message"}}` olarak yazılır. `doctor` ve başarısız deneylerde nesne yerine raporun kendisi döner; başarı çıkış kodundan anlaşılır.
+- `--json` ile hata da stdout'a `{"error":{"kind","message","code"}}` olarak yazılır. `code` çeviri için kararlı ayrıntıdır (liste: `internal/core/errors.go`); ayrıntı yoksa `kind` ile aynıdır. `notices` uyarıların `code` ve `message` alanlı halidir. `doctor` ve başarısız deneylerde nesne yerine raporun kendisi döner; başarı çıkış kodundan anlaşılır.
 
 | Çıkış kodu | `kind` | Anlam |
 |---|---|---|
@@ -66,7 +77,6 @@ Bütün seçenekler: komutun sonuna `--help`. Hepsi `--json` kabul eder.
 | 8 | `device` | ses aygıtı hatası (mikrofon veya hoparlör) |
 
 ## Planlananlar (uygulanmadı)
-- `stt --clipboard`: metni panoya yazma.
 - İsteği açık uygulamaya iletme. Bugün her `tts` çağrısı modeli yeniden yükler; süreler [Lab](../lab.md#tts-ölçümü-2026-12-26) belgesinde. Durum: [karar kaydı](../project-decisions.md#açık-kararlar).
 
 ## Kurallar

@@ -112,8 +112,8 @@ func TestSettingsRoundTrip(t *testing.T) {
 	}
 	_, out, _ := run(t, "settings", "show", "--json")
 	var v struct {
-		Settings map[string]string `json:"settings"`
-		Words    string            `json:"words_file"`
+		Settings map[string]any `json:"settings"`
+		Words    string         `json:"words_file"`
 	}
 	if err := json.Unmarshal([]byte(out), &v); err != nil {
 		t.Fatal(err)
@@ -159,8 +159,8 @@ func TestBrokenSettingsWarnAndReset(t *testing.T) {
 	}
 	code, out, _ = run(t, "settings", "reset", "--json")
 	var reset struct {
-		Settings map[string]string `json:"settings"`
-		Backup   string            `json:"backup"`
+		Settings map[string]any `json:"settings"`
+		Backup   string         `json:"backup"`
 	}
 	if err := json.Unmarshal([]byte(out), &reset); err != nil || code != 0 || reset.Settings["language"] != "tr" {
 		t.Errorf("settings reset: %d %q %v", code, out, err)

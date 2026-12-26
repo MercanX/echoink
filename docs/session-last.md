@@ -24,11 +24,12 @@ Uygulama gerçek motor, mikrofon ve kısayolla henüz denenmedi. Sonuçlar [ECH-
 - [ECH-005](tasks/todo/ech-005-windows-masaustu.md): yukarıdaki deneme, GUI kararı, mikrofon seçimi.
 - [ECH-002](tasks/todo/ech-002-whisper-stt.md): Türkçe kayıtlarla transkripsiyon ve WER/CER, mikrofon denemesi.
 - [ECH-003](tasks/todo/ech-003-chatterbox-tts.md): izinli sesle profil (kayıt ve onay gelince), dinleme değerlendirmesi, CPU çökmesinin kök nedeni (worker günlüğünü okuma izni gerekiyor).
-- [ECH-006](tasks/todo/ech-006-cli-ve-ses-profilleri.md): açık uygulamaya iletme (IPC) proje sahibinin onayını bekliyor, `stt --clipboard`. Türkçe harfli kelime ipuçları hâlâ atlanıyor.
+- [ECH-006](tasks/todo/ech-006-cli-ve-ses-profilleri.md): açık uygulamaya iletme (IPC) proje sahibinin onayını bekliyor. Yeni servis işlevleri (mikrofon, model kurma, iş parçacığı, çeviri, seed, Lab özeti, TR/EN beyan) masaüstü ekranına bağlanacak. Türkçe harfli kelime ipuçları hâlâ atlanıyor.
 - [ECH-007](tasks/todo/ech-007-kurulum-ve-lisans.md): paketleme betikleri çalıştırılmadı; [geçici seçim](project-decisions.md) onay bekliyor.
 - NOT RUN: izinli sesle klonlama, TTS dinleme değerlendirmesi, Türkçe doğruluk (WER/CER), kelime listesinin etkisi, gerçek mikrofon, hoparlörden çalma, konsolda Ctrl+C, Go üzerinden CPU üretimi, CPU'da sayı/tarih ve teknik metin, ikinci makinede kurulum, `gofmt -l cmd internal`, `go test -race` (cgo kapalı).
 - NOT RUN (masaüstü): gerçek kısayol, mikrofon, pano, metin aktarımı, tepsi, açılışta başlatma, ekran ölçekleme, iki dilde görünüm, çıkışta motor süreçlerinin kapanması.
-- `internal/voice` testleri son değişiklikten sonra NOT RUN: Windows, test ikilisini virüs uyarısıyla engelliyor. Nedeni bilinmiyor. Diğer paketlerin testleri geçti; uygulamanın kendisi derleniyor.
+- NOT RUN (yeni servis işlevleri): seçili gerçek mikrofondan kayıt (listeleme testte gerçek Windows çağrısıyla çalıştı), internetten model indirme, gerçek pano, gerçek motorla çeviri ve seed.
+- `internal/voice` testleri önceki oturumda Windows'un virüs uyarısıyla engellenmişti; son değişiklikten sonra engelsiz çalıştı ve geçti. Uyarının nedeni bilinmiyor, yeniden çıkabilir.
 - Taşınacak görev dosyaları (çalışanın taşıma yetkisi yoktu): `todo/ech-001-…` → `done/202612260112-ech-001-cekirdek-ve-lab-iskeleti.md`; `ech-002`, `ech-003`, `ech-005`, `ech-006` → `doing/`. Sonra [görev tablosundaki](tasks/README.md) bağlantılar düzeltilir.
 
 ## CPU çökmesinin kanıtı

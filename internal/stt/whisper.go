@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -18,12 +19,17 @@ import (
 )
 
 // Whisper, whisper.cpp komut satırı programını her çağrıda ayrı süreç olarak
-// çalıştırır. Ağ bağlantısı veya port kullanmaz.
+// çalıştırır. Port açmaz; ağ bağlantısını yalnız Install kurar.
 type Whisper struct {
 	EngineDir string
 	ModelDir  string
 	TempDir   string
 	Manifest  Manifest
+	// Client yalnız Install kullanır; nil ise standart istemci kullanılır.
+	Client *http.Client
+
+	stall    time.Duration                // 0 ise installStall
+	freeDisk func(string) (uint64, error) // nil ise core.FreeDisk
 }
 
 var _ Engine = (*Whisper)(nil)
@@ -88,18 +94,23 @@ func (w *Whisper) Health(ctx context.Context) Health {
 func (w *Whisper) Load(ctx context.Context, name string) error {
 	m, ok := w.Manifest.model(name)
 	if !ok {
-		return core.Errorf(core.KindNotReady, "model listede yok: %q", name)
+		return core.CodedErrorf(core.CodeModelUnknown, core.KindNotReady, "model listede yok: %q", name)
 	}
 	if err := checkModelHeader(filepath.Join(w.ModelDir, m.Path)); err != nil {
 		return err
 	}
-	return verifyFile(ctx, w.ModelDir, m.File)
+	err := verifyFile(ctx, w.ModelDir, m.File)
+	if core.KindOf(err) == core.KindNotReady {
+		return core.CodedErrorf(core.CodeModelCorrupt, core.KindNotReady, "%w", err)
+	}
+	return err
 }
 
 // Close süreç açık tutulmadığı için bir şey yapmaz.
 func (w *Whisper) Close() error { return nil }
 
-// Transcribe sesi yazıya çevirir. Çeviri (translate) seçeneği hiç verilmez.
+// Transcribe sesi yazıya çevirir. İngilizceye çeviri seçeneği motora yalnız
+// Req.Translate ile verilir.
 // Req.Timeout yalnız motor sürecini kapsar; dosya doğrulaması buna girmez.
 func (w *Whisper) Transcribe(ctx context.Context, req Request) (*Result, error) {
 	if err := req.validate(); err != nil {
@@ -127,6 +138,9 @@ func (w *Whisper) Transcribe(ctx context.Context, req Request) (*Result, error) 
 		return nil, err
 	}
 	args := []string{"-m", model, "-l", req.Language, "-t", strconv.Itoa(req.Threads), "-ng", "-oj"}
+	if req.Translate {
+		args = append(args, "-tr")
+	}
 	if req.Prompt != "" {
 		args = append(args, "--prompt", req.Prompt)
 	}
@@ -156,7 +170,7 @@ func (w *Whisper) Transcribe(ctx context.Context, req Request) (*Result, error) 
 		prev = st.ModTime()
 	}
 	for i := 0; i < req.Runs; i++ {
-		t, err := readTranscript(filepath.Join(dir, outName(i)+".json"))
+		t, err := readTranscript(filepath.Join(dir, outName(i)+".json"), req.Translate)
 		if err != nil {
 			return nil, err
 		}
@@ -167,7 +181,7 @@ func (w *Whisper) Transcribe(ctx context.Context, req Request) (*Result, error) 
 		}
 	}
 	if res.Transcript.Text == "" {
-		return nil, core.Errorf(core.KindInput, "seste konuşma bulunamadı")
+		return nil, core.CodedErrorf(core.CodeNoSpeech, core.KindInput, "seste konuşma bulunamadı")
 	}
 	return res, nil
 }
@@ -257,7 +271,7 @@ func lastErrorLine(stderr []byte) string {
 // olduğu gibi kalır; harf içermeyen köşeli parantez ("[0]") etiket sayılmaz.
 var soundTagRE = regexp.MustCompile(`^\s*(\[[^\[\]]*\p{L}[^\[\]]*\]\s*)+$`)
 
-func readTranscript(path string) (Transcript, error) {
+func readTranscript(path string, translate bool) (Transcript, error) {
 	fail := func(err error) (Transcript, error) {
 		return Transcript{}, core.Errorf(core.KindEngine, "motor çıktısı okunamadı: %w", err)
 	}
@@ -284,8 +298,11 @@ func readTranscript(path string) (Transcript, error) {
 	if err := json.NewDecoder(io.LimitReader(f, 64<<20)).Decode(&out); err != nil {
 		return fail(err)
 	}
-	if out.Params.Translate {
+	if out.Params.Translate && !translate {
 		return Transcript{}, core.Errorf(core.KindEngine, "motor istenmeden çeviri yaptı; sonuç kullanılmadı")
+	}
+	if translate && !out.Params.Translate {
+		return Transcript{}, core.Errorf(core.KindEngine, "motor istenen çeviriyi yapmadı; sonuç kullanılmadı")
 	}
 	t := Transcript{Language: out.Result.Language, Segments: []Segment{}}
 	var b strings.Builder

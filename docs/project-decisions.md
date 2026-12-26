@@ -87,6 +87,17 @@ Biçim: tarih, karar, gerekçe, onaylayan. Yeni kararlar sona eklenir.
 - Doğrulama: betikler çalıştırılmadı (NOT RUN).
 - Onaylayan: proje sahibi onayı yok
 
+## 2026-12-26 — Servis işlevleri geçici seçimleri (ECH-006)
+- Karar (geçici):
+  - Hata ve uyarılar kararlı `Code` taşır; arayüz metni koda göre çevirir. Tür ve çıkış kodları değişmedi.
+  - İzin beyanı TR/EN; profilde kullanıcının gördüğü metin saklanır.
+  - Kesilen model indirmesi baştan başlar; 60 saniye veri gelmezse kesilmiş sayılır.
+  - Çıkarılmış mikrofon ayarda kalır; kayıt hata verir, öbür ayarlar değiştirilebilir.
+  - Bozuk Lab kaydı atlanmaz, liste hata verir.
+- Gerekçe: Sessiz geçiş ve gizlenen hata olmaması; var olan imzaların korunması.
+- Yeni bağımlılık: yok.
+- Onaylayan: geliştirici (teknik); proje sahibi onayı yok
+
 ## Açık kararlar
 
 | Konu | Ne zaman |

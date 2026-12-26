@@ -23,6 +23,19 @@ import (
 // ConsentStatement kullanıcının onayladığı ve profille saklanan beyandır.
 const ConsentStatement = "Bu ses bana ait ya da sahibi, sesinin Echoink ile klonlanmasına bilgilendirilmiş ve açık izin verdi."
 
+const consentEnglish = "This voice is mine, or its owner has given informed and explicit consent to having it cloned with Echoink."
+
+// ConsentText beyanın "tr" (boşsa da) veya "en" metnidir; başka dilde boştur.
+func ConsentText(lang string) string {
+	switch lang {
+	case "", "tr":
+		return ConsentStatement
+	case "en":
+		return consentEnglish
+	}
+	return ""
+}
+
 // Geçici sınırlar; kesin değerler Lab sonuçlarından sonra belirlenir.
 const (
 	MinSample   = 5 * time.Second
@@ -65,7 +78,10 @@ type AddRequest struct {
 	Name     string
 	Language string // "tr", "fr" veya "en"
 	Sample   string // kopyalanacak WAV dosyası
-	Consent  bool   // kullanıcı ConsentStatement'ı açıkça onayladı
+	Consent  bool   // kullanıcı beyanı açıkça onayladı
+	// ConsentLanguage kullanıcıya gösterilen beyanın dilidir (bkz. ConsentText);
+	// profille o dildeki metin saklanır.
+	ConsentLanguage string
 }
 
 // Store profillerin klasörüdür; her profil kendi alt klasöründedir.
@@ -173,8 +189,12 @@ func (s Store) checkFree(name, exceptID string) error {
 
 // Add örneği denetler ve kopyalar. İzin beyanı yoksa hiçbir şey yazmaz.
 func (s Store) Add(r AddRequest) (Profile, error) {
+	statement := ConsentText(r.ConsentLanguage)
+	if statement == "" {
+		return Profile{}, core.Errorf(core.KindUsage, "desteklenmeyen beyan dili %q; seçenekler: tr, en", r.ConsentLanguage)
+	}
 	if !r.Consent {
-		return Profile{}, core.Errorf(core.KindUsage, "açık izin beyanı olmadan ses profili eklenemez. Beyan: %s", ConsentStatement)
+		return Profile{}, core.CodedErrorf(core.CodeConsentRequired, core.KindUsage, "açık izin beyanı olmadan ses profili eklenemez. Beyan: %s", statement)
 	}
 	if err := CheckName(r.Name); err != nil {
 		return Profile{}, err
@@ -199,7 +219,7 @@ func (s Store) Add(r AddRequest) (Profile, error) {
 	p := Profile{
 		ID: core.NewID(), Name: r.Name, Language: r.Language, Engine: "chatterbox", Created: now,
 		SampleMS: clip.Duration().Milliseconds(), SampleSHA: digest(data),
-		Consent: Consent{Statement: ConsentStatement, ConfirmedAt: now},
+		Consent: Consent{Statement: statement, ConfirmedAt: now},
 	}
 	if err := s.create(p, data); err != nil {
 		return Profile{}, core.Errorf(core.KindInternal, "ses profili kaydedilemedi: %w", err)

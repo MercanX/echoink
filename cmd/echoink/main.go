@@ -48,7 +48,9 @@ Kullanım:
   echoink voice       Ses profilleri: list, add, play, rename, remove
   echoink engines list
                       Motorların durumu
-  echoink models list Modellerin durumu
+  echoink models      STT modelleri: list, install (internetten indirir)
+  echoink microphones list
+                      Takılı mikrofonlar; mikrofonu açmaz
   echoink settings    Ayarlar: show, set, reset
   echoink doctor      Ortamı, motorları ve modelleri denetler
   echoink lab stt     Konuşmayı yazıya çevirir ve ölçer
@@ -64,7 +66,7 @@ değil, 4 geçersiz girdi, 5 motor hatası, 6 zaman aşımı, 7 iptal, 8 ses ayg
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	a := &app{in: os.Stdin, out: os.Stdout, err: os.Stderr}
+	a := &app{in: os.Stdin, out: os.Stdout, err: os.Stderr, copy: copyText}
 	code := a.main(ctx, os.Args[1:])
 	stop()
 	os.Exit(code)
@@ -76,6 +78,12 @@ type app struct {
 	out, err io.Writer
 	json     bool
 	answered bool // --json sonucu zaten yazıldı
+	// copy stt --clipboard ile metni panoya koyar; testler gerçek panoya dokunmaz.
+	copy func(text string) error
+}
+
+func errorInfo(err error) lab.ErrorInfo {
+	return lab.ErrorInfo{Kind: core.KindOf(err), Message: err.Error(), Code: core.CodeOf(err)}
 }
 
 func (a *app) main(ctx context.Context, args []string) int {
@@ -86,7 +94,7 @@ func (a *app) main(ctx context.Context, args []string) int {
 	kind := core.KindOf(err)
 	fmt.Fprintln(a.err, "Hata:", err)
 	if a.json && !a.answered {
-		_ = a.writeJSON(map[string]any{"error": lab.ErrorInfo{Kind: kind, Message: err.Error()}})
+		_ = a.writeJSON(map[string]any{"error": errorInfo(err)})
 	}
 	if code, ok := exitCodes[kind]; ok {
 		return code
@@ -114,6 +122,8 @@ func (a *app) dispatch(ctx context.Context, args []string) error {
 		return a.engines(ctx, args[1:])
 	case args[0] == "models":
 		return a.models(ctx, args[1:])
+	case args[0] == "microphones":
+		return a.microphones(ctx, args[1:])
 	case args[0] == "settings":
 		return a.settings(args[1:])
 	case args[0] == "lab" && len(args) > 1 && args[1] == "tts":
@@ -274,7 +284,8 @@ const maxRecordSeconds = 600
 func (a *app) labSTT(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("lab stt", flag.ContinueOnError)
 	file := fs.String("file", "", "çevrilecek WAV `dosyası`")
-	rec := fs.Bool("record", false, "varsayılan mikrofondan kaydet; Enter kaydı bitirir, Ctrl+C iptal eder")
+	rec := fs.Bool("record", false, "mikrofondan kaydet; Enter kaydı bitirir, Ctrl+C iptal eder")
+	mic := fs.String("mic", "", "mikrofon `kimliği` (bkz. microphones list); boşsa Windows varsayılanı")
 	seconds := fs.Int("record-seconds", 60, "en uzun kayıt süresi, saniye")
 	lang := fs.String("lang", "tr", "konuşma dili: "+strings.Join(stt.Languages, ", "))
 	models := fs.String("models", "", "virgülle ayrılmış modeller; boşsa kurulu olanların hepsi")
@@ -289,6 +300,8 @@ func (a *app) labSTT(ctx context.Context, args []string) error {
 	switch {
 	case (*file == "") == !*rec:
 		return core.Errorf(core.KindUsage, "--file veya --record seçeneklerinden yalnız birini verin")
+	case *mic != "" && !*rec:
+		return core.Errorf(core.KindUsage, "--mic yalnız --record ile kullanılır")
 	case !slices.Contains(stt.Languages, *lang):
 		return core.Errorf(core.KindUsage, "desteklenmeyen dil %q; seçenekler: %s", *lang, strings.Join(stt.Languages, ", "))
 	case *threads < 1 || *threads > runtime.NumCPU():
@@ -334,7 +347,7 @@ func (a *app) labSTT(ctx context.Context, args []string) error {
 	}
 	if *rec {
 		o.Source = "microphone"
-		o.Audio, err = a.record(ctx, time.Duration(*seconds)*time.Second)
+		o.Audio, err = a.record(ctx, time.Duration(*seconds)*time.Second, fromMic(*mic))
 	} else {
 		o.Audio, err = audio.ReadWAV(*file)
 	}
@@ -412,8 +425,20 @@ func decodeText(data []byte, source string) (string, error) {
 	return string(data), nil
 }
 
+type recorder func(ctx context.Context, stop <-chan struct{}, limit time.Duration) (audio.Clip, error)
+
+// fromMic verilen mikrofondan kaydeder; "" ve "-" Windows varsayılanıdır.
+func fromMic(id string) recorder {
+	if id == "-" {
+		id = ""
+	}
+	return func(ctx context.Context, stop <-chan struct{}, limit time.Duration) (audio.Clip, error) {
+		return audio.RecordFrom(ctx, id, stop, limit)
+	}
+}
+
 // record kullanıcı --record verdiğinde mikrofonu açar.
-func (a *app) record(ctx context.Context, limit time.Duration) (audio.Clip, error) {
+func (a *app) record(ctx context.Context, limit time.Duration, from recorder) (audio.Clip, error) {
 	stop := make(chan struct{})
 	go func() { // okuma iptal edilemez; süreç kapanınca biter
 		if _, err := bufio.NewReader(a.in).ReadString('\n'); err == nil {
@@ -421,7 +446,7 @@ func (a *app) record(ctx context.Context, limit time.Duration) (audio.Clip, erro
 		}
 	}()
 	fmt.Fprintf(a.err, "KAYIT SÜRÜYOR (en çok %v). Bitirmek için Enter, iptal için Ctrl+C.\n", limit)
-	clip, err := audio.Record(ctx, stop, limit)
+	clip, err := from(ctx, stop, limit)
 	if err == nil {
 		fmt.Fprintf(a.err, "Kayıt bitti: %.1f sn.\n", clip.Duration().Seconds())
 	}

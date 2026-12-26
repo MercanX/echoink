@@ -32,7 +32,7 @@ func TestMain(m *testing.M) {
 }
 
 func fakeWhisper(mode string) {
-	var lang string
+	lang, translate := "", "false"
 	var files, outs []string
 	for i := 1; i < len(os.Args); i++ {
 		switch os.Args[i] {
@@ -59,7 +59,9 @@ func fakeWhisper(mode string) {
 				os.Exit(5)
 			}
 		case "-ng", "-oj":
-		default: // -tr dahil, beklenmeyen her seçenek hatadır
+		case "-tr": // istenmeden verilirse çıktıdaki işaret yüzünden her test bozulur
+			translate = "true"
+		default: // beklenmeyen her seçenek hatadır
 			fmt.Fprintln(os.Stderr, "error: unknown argument:", os.Args[i])
 			os.Exit(1)
 		}
@@ -74,7 +76,7 @@ func fakeWhisper(mode string) {
 		fmt.Fprintln(os.Stderr, "error: failed to read audio file")
 		os.Exit(0)
 	}
-	text, translate := `{"offsets":{"from":0,"to":900},"text":" Işık açık,"},{"offsets":{"from":900,"to":1500},"text":" çağrı bitti."}`, "false"
+	text := `{"offsets":{"from":0,"to":900},"text":" Işık açık,"},{"offsets":{"from":900,"to":1500},"text":" çağrı bitti."}`
 	switch mode {
 	case "blank":
 		text = `{"offsets":{"from":0,"to":900},"text":" [BLANK_AUDIO]"}`
@@ -84,6 +86,8 @@ func fakeWhisper(mode string) {
 		text = `{"offsets":{"from":0,"to":500},"text":" [Bell]"},{"offsets":{"from":500,"to":900},"text":" [Not] listeyi aç, dizi[0]."}`
 	case "translate":
 		translate = "true"
+	case "no-translate":
+		translate = "false"
 	}
 	time.Sleep(200 * time.Millisecond) // model yükleme
 	for i := range files {
@@ -194,6 +198,24 @@ func TestTranscribe(t *testing.T) {
 		t.Error("aynı metinler farklı sayıldı")
 	}
 	assertTempEmpty(t, w)
+}
+
+func TestTranslateOnlyWhenAsked(t *testing.T) {
+	for _, c := range []struct {
+		mode string
+		ask  bool
+		want core.Kind
+	}{
+		{"ok", true, ""},
+		{"no-translate", true, core.KindEngine},
+		{"translate", false, core.KindEngine},
+	} {
+		req := request()
+		req.Translate = c.ask
+		if _, err := setup(t, c.mode).Transcribe(context.Background(), req); core.KindOf(err) != c.want {
+			t.Errorf("%s, istek %v: %v", c.mode, c.ask, err)
+		}
+	}
 }
 
 func TestTranscribeReportsDifferentTexts(t *testing.T) {
