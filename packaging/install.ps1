@@ -64,6 +64,11 @@ Assert-NotRunning $running
 $old = @()
 if (Test-Path -LiteralPath $record) { $old = @((Get-Content -LiteralPath $record -Raw -Encoding UTF8 | ConvertFrom-Json).files) }
 $new = @($package.files | ForEach-Object { $_.path }) + 'package.json'
+# Kurulu surumun ozetleri: elle degistirilmis program dosyasi korunur.
+$oldHashes = @{}
+if (Test-Path -LiteralPath "$target\package.json") {
+    foreach ($f in (Get-Content -LiteralPath "$target\package.json" -Raw -Encoding UTF8 | ConvertFrom-Json).files) { $oldHashes[$f.path] = $f.sha256 }
+}
 
 try {
     New-Item -ItemType Directory -Force $staging | Out-Null
@@ -78,17 +83,20 @@ try {
     foreach ($f in $package.files) {
         if (-not (Test-Hash (Resolve-Inside $staging $f.path) $f.sha256)) { throw "kopya dogrulanamadi, kurulum degismedi: $($f.path)" }
     }
-    # Kurulumun koymadigi dosyalar yeni klasore tasinir; ad cakisirsa yedek adiyla.
+    # Kurulumun koymadigi veya sonradan degistirilmis dosyalar yeni klasore
+    # kopyalanir; ad cakisirsa yedek adiyla.
     if (Test-Path -LiteralPath $target) {
         foreach ($item in Get-Tree $target) {
             if ($item.PSIsContainer) { continue }
             $rel = $item.FullName.Substring($target.Length + 1)
-            if ($old -contains $rel -or $rel -eq 'install-manifest.json') { continue }
+            if ($rel -eq 'install-manifest.json') { continue }
+            if ($old -contains $rel -and ($rel -eq 'package.json' -or
+                ($oldHashes[$rel] -and (Test-Hash $item.FullName $oldHashes[$rel])))) { continue }
             if ($new -contains $rel) { $rel = "$rel.kullanici-yedek-$(Get-Date -Format 'yyyyMMdd-HHmmss')" }
             $dest = Resolve-Inside $staging $rel
             New-Item -ItemType Directory -Force (Split-Path -Parent $dest) | Out-Null
             Copy-Item -LiteralPath $item.FullName -Destination $dest
-            Write-Host "kurulumun koymadigi dosya korundu: $rel"
+            Write-Host "kurulumun koymadigi veya degistirilmis dosya korundu: $rel"
         }
     }
 

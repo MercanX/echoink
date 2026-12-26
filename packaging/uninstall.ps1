@@ -19,6 +19,11 @@ if (-not $installed -and -not $RemoveEngines) {
 }
 $files = @()
 if ($installed) { $files = @((Get-Content -LiteralPath $record -Raw -Encoding UTF8 | ConvertFrom-Json).files) }
+# Program dosyalari yalniz paket ozetiyle ayniysa silinir.
+$programHashes = @{}
+if ($installed -and (Test-Path -LiteralPath "$target\package.json")) {
+    foreach ($f in (Get-Content -LiteralPath "$target\package.json" -Raw -Encoding UTF8 | ConvertFrom-Json).files) { $programHashes[$f.path] = $f.sha256 }
+}
 Assert-NotRunning @($target, (Join-Path $data 'runtimes'), (Join-Path $data 'engines'))
 foreach ($here in (Get-Location).ProviderPath, [Environment]::CurrentDirectory) {
     if ("$($here.TrimEnd('\'))\".StartsWith("$target\", [StringComparison]::OrdinalIgnoreCase)) {
@@ -61,31 +66,44 @@ function Remove-Cache([string]$Dir) {
 
 if ($RemoveEngines) {
     $r = Read-Record $data
-    $ownedFiles = @($r.files | Where-Object { $_ } | ForEach-Object { Resolve-Owned $_ })
-    # Yarim kalan kurulum veya guncellemeden kalan klasorler de kurulumundur.
-    $leftovers = @('python.partial', 'site-packages.partial', 'python.eski', 'site-packages.eski' |
-        ForEach-Object { "runtimes\chatterbox\$_" })
-    $ownedDirs = @(@($r.dirs) + $leftovers | Where-Object { $_ } | ForEach-Object { Resolve-Owned $_ })
+    # Butun kayit yollari silmeden once denetlenir.
+    $ownedFiles = @($r.files | Where-Object { $_ } | ForEach-Object { @{ rel = $_; path = (Resolve-Owned $_) } })
+    $ownedDirs = @($r.dirs | Where-Object { $_ } | ForEach-Object { Resolve-Owned $_ })
     if (@($r.files).Count + @($r.dirs).Count -eq 0) { Write-Host "motor/model kurulum kaydi yok: $data" }
-    foreach ($path in $ownedFiles) {
-        if ((Test-Path -LiteralPath $path -PathType Leaf) -and $PSCmdlet.ShouldProcess($path, 'sil')) {
+    foreach ($file in $ownedFiles) {
+        $path = $file.path
+        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { continue }
+        $hash = $r.hashes[$file.rel]
+        if (-not $hash) { Write-Warning "kayitta ozeti yok, dosya birakildi: $path"; continue }
+        if (-not (Test-Hash $path $hash)) { Write-Warning "kurulumdan sonra degistirilmis, dosya birakildi: $path"; continue }
+        if ($PSCmdlet.ShouldProcess($path, 'sil')) {
             Remove-Item -LiteralPath $path -Force
             Remove-EmptyParents $path $data
         }
     }
     foreach ($path in $ownedDirs) {
-        if ((Test-Path -LiteralPath $path) -and $PSCmdlet.ShouldProcess($path, 'klasoru sil')) {
-            if ((Split-Path -Leaf $path) -eq 'uv-cache') {
-                Remove-Cache $path
-            } else {
-                [void]@(Get-Tree $path)
-                Remove-Item -LiteralPath $path -Recurse -Force
+        if (-not (Test-Path -LiteralPath $path)) { continue }
+        if ((Split-Path -Leaf $path) -eq 'uv-cache') {
+            if ($PSCmdlet.ShouldProcess($path, 'onbellek klasorunu sil')) { Remove-Cache $path }
+        } else {
+            $state = Get-RuntimeState $path
+            Write-Kept $path $state
+            if ($state -and $PSCmdlet.ShouldProcess($path, "kurulumun koydugu $($state.owned.Count) dosyayi sil")) {
+                Remove-RuntimeFiles $path $state
             }
-            Remove-EmptyParents $path $data
         }
+        if (-not (Test-Path -LiteralPath $path)) { Remove-EmptyParents $path $data }
     }
     $saved = Join-Path $data 'config\installed-components.json'
     if ((Test-Path -LiteralPath $saved) -and $PSCmdlet.ShouldProcess($saved, 'sil')) { Remove-Item -LiteralPath $saved -Force }
+    # Yedekler, yarim kalan kurulum klasorleri ve elle konanlar silinmez; adlari yazilir.
+    if (-not $WhatIfPreference) {
+        foreach ($root in 'engines\whisper', 'models\whisper', 'models\chatterbox', 'runtimes\chatterbox') {
+            $folder = Join-Path $data $root
+            if (-not (Test-Path -LiteralPath $folder)) { continue }
+            foreach ($item in Get-ChildItem -LiteralPath $folder -Force) { Write-Host "yerinde duruyor: $($item.FullName)" }
+        }
+    }
 }
 
 if ($installed) {
@@ -103,7 +121,13 @@ if ($installed) {
 
     foreach ($rel in @($files) + 'install-manifest.json') {
         $path = Resolve-Inside $target $rel
-        if ((Test-Path -LiteralPath $path -PathType Leaf) -and $PSCmdlet.ShouldProcess($path, 'sil')) {
+        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { continue }
+        if ($rel -ne 'package.json' -and $rel -ne 'install-manifest.json' -and
+            -not ($programHashes[$rel] -and (Test-Hash $path $programHashes[$rel]))) {
+            Write-Warning "degistirilmis veya ozeti bilinmeyen program dosyasi birakildi: $path"
+            continue
+        }
+        if ($PSCmdlet.ShouldProcess($path, 'sil')) {
             Remove-Item -LiteralPath $path -Force
             Remove-EmptyParents $path $target
         }

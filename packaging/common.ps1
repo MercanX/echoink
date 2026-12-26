@@ -102,7 +102,8 @@ function Test-Hash([string]$Path, [string]$Sha256) {
 function Get-PinnedFile([string]$Source, [string]$Destination, [string]$Sha256, [switch]$KeepExisting) {
     if (Test-Hash $Destination $Sha256) { Write-Host "zaten kurulu: $Destination"; return $false }
     New-Item -ItemType Directory -Force (Split-Path -Parent $Destination) | Out-Null
-    $partial = "$Destination.partial"
+    # Ad her cagrida benzersizdir: var olan bir dosyanin ustune yazilmaz, o silinmez.
+    $partial = "$Destination.$([guid]::NewGuid().ToString('N').Substring(0, 8)).partial"
     try {
         if ($Source -like 'https://*') {
             Write-Host "indiriliyor: $Source"
@@ -150,6 +151,66 @@ function Read-Pin([string]$Dir) {
     $path = Join-Path $Dir 'echoink-pin.txt'
     if (-not (Test-Path -LiteralPath $path)) { return $null }
     return "$(Get-Content -LiteralPath $path -Raw)".Trim()
+}
+
+# Calistirici klasorunun sahiplik listesi (echoink-files.txt): kurulumun koydugu
+# her dosyanin boyutu, degisme zamani ve goreli yolu. Binlerce dosyayi ozetlemek
+# yerine bu kullanilir; boyutu ve zamani ayni kalan degisiklik fark edilmez.
+function Write-FileList([string]$Dir) {
+    $base = $Dir.TrimEnd('\')
+    $lines = @(Get-Tree $base | Where-Object { -not $_.PSIsContainer -and $_.Name -ne 'echoink-files.txt' } |
+        ForEach-Object { "$($_.Length)|$($_.LastWriteTimeUtc.Ticks)|$($_.FullName.Substring($base.Length + 1))" })
+    Set-Content -LiteralPath "$base\echoink-files.txt" -Value $lines -Encoding UTF8
+}
+
+# Klasordeki dosyalari kurulumun olanlar (owned) ve birakilacaklar (kept) diye
+# ayirir. Liste yoksa (elle kurulmus klasor) $null doner: hicbir dosya silinmez.
+function Get-RuntimeState([string]$Dir) {
+    $base = $Dir.TrimEnd('\')
+    $list = "$base\echoink-files.txt"
+    if (-not (Test-Path -LiteralPath $list -PathType Leaf)) { return $null }
+    $recorded = @{}
+    foreach ($line in Get-Content -LiteralPath $list -Encoding UTF8) {
+        $size, $ticks, $rel = $line -split '\|', 3
+        if ($rel) { $recorded[$rel] = "$size|$ticks" }
+    }
+    $owned = New-Object Collections.Generic.List[string]
+    $kept = New-Object Collections.Generic.List[string]
+    foreach ($file in Get-Tree $base) {
+        if ($file.PSIsContainer -or $file.FullName -eq $list) { continue }
+        $rel = $file.FullName.Substring($base.Length + 1)
+        $mine = $recorded[$rel] -eq "$($file.Length)|$($file.LastWriteTimeUtc.Ticks)"
+        # Python ve numba onbellegi: kaynagi listede olan turetilmis dosya.
+        if (-not $mine -and $file.Directory.Name -eq '__pycache__' -and @('.pyc', '.nbi', '.nbc') -contains $file.Extension) {
+            $source = "$($file.Directory.Parent.FullName)\$($file.Name.Split('.')[0]).py"
+            $mine = $source.Length -gt $base.Length -and $recorded.ContainsKey($source.Substring($base.Length + 1))
+        }
+        if ($mine) { $owned.Add($file.FullName) } else { $kept.Add($file.FullName) }
+    }
+    return @{ owned = $owned; kept = $kept }
+}
+
+function Write-Kept([string]$Dir, $State) {
+    if ($null -eq $State) { Write-Warning "sahiplik listesi yok (elle kurulmus olabilir), klasor birakildi: $Dir"; return }
+    foreach ($path in $State.kept) { Write-Warning "kurulumun koymadigi veya degistirilmis dosya birakildi: $path" }
+}
+
+# Yalniz State.owned dosyalarini, sonra bos kalan klasorleri siler. Isaret
+# dosyasi once silinir: yarim temizlenen klasor geri alinacak aday sayilmaz.
+# Liste, birakilan dosya yoksa en son silinir.
+function Remove-RuntimeFiles([string]$Dir, $State) {
+    if ($null -eq $State) { return }
+    $pin = "$($Dir.TrimEnd('\'))\echoink-pin.txt"
+    if ($State.owned -contains $pin) { Remove-Item -LiteralPath $pin -Force }
+    foreach ($path in $State.owned) {
+        if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Force }
+    }
+    if ($State.kept.Count -eq 0) { Remove-Item -LiteralPath "$($Dir.TrimEnd('\'))\echoink-files.txt" -Force }
+    $folders = @(Get-Tree $Dir | Where-Object { $_.PSIsContainer } | ForEach-Object { $_.FullName } |
+        Sort-Object Length -Descending) + $Dir
+    foreach ($folder in $folders) {
+        if (@(Get-ChildItem -LiteralPath $folder -Force).Count -eq 0) { Remove-Item -LiteralPath $folder -Force }
+    }
 }
 
 # Kurulumun koydugu dosya ve klasorlerin kaydi. Kaldirma yalniz bunlari siler.

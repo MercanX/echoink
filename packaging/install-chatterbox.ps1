@@ -22,12 +22,30 @@ Assert-NotRunning @((Join-Path $data $runtime))
 # Once durum: hangi klasor yeniden kurulacak? Hicbir sey degistirilmeden karar verilir.
 $build = @()
 $manual = @()
+# Gecici adlar her calistirmada benzersizdir: betik yalniz kendi olusturdugunu siler.
+$run = [guid]::NewGuid().ToString('N').Substring(0, 8)
+$folder = Resolve-Inside $data $runtime
 foreach ($name in 'python', 'site-packages') {
     $rel = "$runtime\$name"
     $final = Resolve-Inside $data $rel
-    $previous = Resolve-Inside $data "$rel.eski"
+    $found = @(if (Test-Path -LiteralPath $folder) {
+        Get-ChildItem -LiteralPath $folder -Directory -Force |
+            Where-Object { $_.Name -match "^$name\.(eski|yeni)-[0-9a-f]{8}$" }
+    })
+    $previous = @($found | Where-Object { $_.Name -like "$name.eski-*" -and (Read-Pin $_.FullName) })
     # Yer degistirme yarida kaldiysa eskisi geri alinir.
-    if (-not (Test-Path -LiteralPath $final) -and (Test-Path -LiteralPath $previous)) { [IO.Directory]::Move($previous, $final) }
+    if (-not (Test-Path -LiteralPath $final)) {
+        if ($previous.Count -gt 1) {
+            throw "birden fazla yarim guncelleme klasoru var, hicbiri silinmedi; dogru olani '$final' adiyla geri adlandirin: $(@($previous | ForEach-Object { $_.FullName }) -join ', ')"
+        }
+        if ($previous.Count -eq 1) {
+            [IO.Directory]::Move((Resolve-Inside $data "$runtime\$($previous[0].Name)"), $final)
+            Write-Host "yarim kalan guncelleme geri alindi: $final"
+        }
+    }
+    foreach ($item in $found) {
+        if (Test-Path -LiteralPath $item.FullName) { Write-Warning "onceki calistirmadan kalan klasor silinmedi: $($item.FullName)" }
+    }
     if (-not (Test-Path -LiteralPath $final)) { $build += $name; continue }
     $pin = Read-Pin $final
     if ($pin -eq $expected[$name]) { Add-Record $data 'dirs' $rel; Write-Host "guncel: $final"; continue }
@@ -43,9 +61,10 @@ foreach ($name in 'python', 'site-packages') {
 if ($build.Count -gt 0) {
     # Yenisi eskisinin yanina kurulur, dogrulanir, sonra yer degistirilir.
     $new = @{}
+    $zip = $null
+    try {
     foreach ($name in $build) {
-        $new[$name] = Resolve-Inside $data "$runtime\$name.partial"
-        if (Test-Path -LiteralPath $new[$name]) { Remove-Item -LiteralPath $new[$name] -Recurse -Force }
+        $new[$name] = Resolve-Inside $data "$runtime\$name.yeni-$run"
         New-Item -ItemType Directory -Force $new[$name] | Out-Null
     }
     if ($new.ContainsKey('python')) { $python = Join-Path $new['python'] 'python.exe' }
@@ -60,10 +79,9 @@ if ($build.Count -gt 0) {
         }
     } else {
         if ($new.ContainsKey('python')) {
-            $zip = Resolve-Inside $data "$runtime\python-embed.zip"
+            $zip = Resolve-Inside $data "$runtime\python-embed-$run.zip"
             Get-PinnedFile $pins.python_zip.url $zip $pins.python_zip.sha256 | Out-Null
             Expand-Archive -LiteralPath $zip -DestinationPath $new['python'] -Force
-            Remove-Item -LiteralPath $zip -Force
         }
         if ($new.ContainsKey('site-packages')) {
             $uv = "$PSScriptRoot\tools\uv.exe"
@@ -86,6 +104,7 @@ if ($build.Count -gt 0) {
     if ($LASTEXITCODE -ne 0) { throw "kurulan paketler yuklenemedi; eski kurulum yerinde duruyor" }
     foreach ($name in $build) {
         Set-Content -LiteralPath (Join-Path $new[$name] 'echoink-pin.txt') -Value $expected[$name] -Encoding ASCII
+        Write-FileList $new[$name]
     }
 
     Assert-NotRunning @((Join-Path $data $runtime))
@@ -96,13 +115,10 @@ if ($build.Count -gt 0) {
             $old = $null
             if (Test-Path -LiteralPath $final) {
                 if ($manual -contains $name) { $old = "$final.yedek-$(Get-Date -Format 'yyyyMMdd-HHmmss')" }
-                else {
-                    $old = Resolve-Inside $data "$runtime\$name.eski"
-                    if (Test-Path -LiteralPath $old) { Remove-Item -LiteralPath $old -Recurse -Force }
-                }
+                else { $old = Resolve-Inside $data "$runtime\$name.eski-$run" }
                 [IO.Directory]::Move($final, $old)
             }
-            $moved += @{ final = $final; old = $old; new = $new[$name] }
+            $moved += @{ final = $final; old = $old; new = $new[$name]; manual = ($manual -contains $name) }
             [IO.Directory]::Move($new[$name], $final)
         }
     } catch {
@@ -115,8 +131,21 @@ if ($build.Count -gt 0) {
     foreach ($name in $build) { Add-Record $data 'dirs' "$runtime\$name" }
     foreach ($m in $moved) {
         if (-not $m.old) { continue }
-        if (-not $m.old.EndsWith('.eski')) { Write-Host "elle kurulum yedeklendi: $($m.old)"; continue }
-        try { Remove-Item -LiteralPath $m.old -Recurse -Force } catch { Write-Warning "eski klasor silinemedi: $($m.old)" }
+        if ($m.manual) { Write-Host "elle kurulum yedeklendi: $($m.old)"; continue }
+        # Eski klasorde kullanicinin ekledigi veya degistirdigi dosya varsa o kalir.
+        try {
+            $state = Get-RuntimeState $m.old
+            Write-Kept $m.old $state
+            Remove-RuntimeFiles $m.old $state
+        } catch { Write-Warning "eski klasor silinemedi: $($m.old). $_" }
+    }
+    } finally {
+        # Yalniz bu calistirmanin olusturdugu gecici klasor ve dosya silinir.
+        foreach ($path in @($new.Values) + $zip) {
+            if ($path -and (Test-Path -LiteralPath $path)) {
+                try { Remove-Item -LiteralPath $path -Recurse -Force } catch { Write-Warning "gecici dosya silinemedi: $path" }
+            }
+        }
     }
 }
 

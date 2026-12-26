@@ -17,16 +17,17 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1 -Whisper -Chatterbox
 - Program `%LOCALAPPDATA%\Programs\Echoink` altına, motorlar ve modeller `%LOCALAPPDATA%\Echoink` (veya `ECHOINK_HOME`, tam yol olmalı) altına kurulur. Başlat menüsüne "Echoink" kısayolu eklenir. Her betik başta kullandığı klasörleri yazar.
 - `-Whisper` ve `-Chatterbox` verilmezse yalnız program kurulur. Model seçimi: `-Models base,small` veya `-Models all` (varsayılan `base`).
 - Chatterbox için yaklaşık 9 GB boş disk gerekir; GPU için güncel NVIDIA sürücüsü. Python, Conda veya uv kurmak gerekmez.
-- İndirme **kaldığı yerden sürmez**: kesilirse aynı komut yeniden çalıştırılır ve yarım dosya baştan iner. Dosyalar `.partial` adıyla iner, SHA-256 tutmadan yerine geçmez.
+- İndirme **kaldığı yerden sürmez**: kesilirse aynı komut yeniden çalıştırılır ve yarım dosya baştan iner. Dosyalar `<ad>.<kod>.partial` adıyla iner, SHA-256 tutmadan yerine geçmez.
 - Kurulumun koymadığı veya sonradan elle değiştirilmiş farklı bir motor ya da model dosyası `<ad>.yedek-<zaman>` olarak saklanır; kaldırma bu yedekleri silmez.
 - Elle kurulmuş (işaretsiz) `runtimes\chatterbox\python` veya `site-packages` varsa betik dokunmadan durur. `-ReplaceManual` verilirse klasör `.yedek-<zaman>` adıyla saklanır ve yenisi kurulur.
+- Chatterbox yeni klasörü `<ad>.yeni-<kod>` adıyla hazırlar, eskisini `<ad>.eski-<kod>` yapar. Betik yalnız o çalıştırmada oluşturduğunu siler. Yarım kalan değiştirme sonraki çalıştırmada geri alınır; birden çok aday varsa betik hiçbirini silmeden durur ve adlarını yazar. Kalan klasörler (ör. elektrik kesintisinden) uyarıyla bildirilir, elle silinir.
 - Motorlar sonradan da kurulabilir: program klasöründeki `install-whisper.ps1`, `install-chatterbox.ps1`.
 
 ## Güncelleme
 
 Yeni paketi ayrı klasöre açıp `update.ps1` çalıştırın. Echoink kapalı olmalıdır. Kullanıcı verisine dokunulmaz.
 
-- Program yan klasörde (`Echoink.yeni-<kod>`) hazırlanıp doğrulanır, sonra klasör adları değiştirilir; eski sürüm bu sırada `Echoink.eski-<kod>` adını alır. Değiştirme başarısız olursa eski sürüm yerinde kalır. Program klasörüne sizin koyduğunuz dosyalar korunur.
+- Program yan klasörde (`Echoink.yeni-<kod>`) hazırlanıp doğrulanır, sonra klasör adları değiştirilir; eski sürüm bu sırada `Echoink.eski-<kod>` adını alır. Değiştirme başarısız olursa eski sürüm yerinde kalır. Program klasörüne sizin koyduğunuz dosyalar korunur; elle değiştirdiğiniz program dosyası yeni sürümde aynı ad varsa `<ad>.kullanici-yedek-<zaman>` olarak saklanır.
 - Betik yalnız o çalıştırmada oluşturduğu geçici klasörleri siler; elle aldığınız `Echoink.eski` gibi kopyalara dokunmaz. Silinemeyen veya yarıda kalan bir `Echoink.eski-<kod>` sonraki çalıştırmada uyarıyla bildirilir, elle silinir.
 - `-Chatterbox` ile: paket sürümleri değiştiyse yenisi eskisinin yanına kurulur, yüklenebildiği denenir, sonra yer değiştirilir. Bu sırada yaklaşık 5 GB ek disk gerekir. Sürümler aynıysa yeniden kurulmaz.
 - Başarılı güncellemeden sonra geri dönüş otomatik değildir: önceki paketin `install.ps1` dosyasını çalıştırın.
@@ -40,7 +41,15 @@ powershell -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\Programs\Echoink\uni
 powershell -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\Programs\Echoink\uninstall.ps1" -RemoveEngines
 ```
 
-`-RemoveEngines` yalnız kurulum betiklerinin koyduğu motor, çalıştırıcı ve modelleri siler; elle kurulmuş olanlar ve yedekler kalır. Program daha önce kaldırıldıysa aynı komutu paket klasöründeki `uninstall.ps1` ile verin. Ses profilleri, ayarlar, çıktılar ve Lab kayıtları silinmez.
+`-RemoveEngines` yalnız kurulum betiklerinin koyduğu ve **o günden beri değişmemiş** motor, çalıştırıcı ve model dosyalarını siler. Elle kurulanlar, değiştirilenler ve yedekler yerinde kalır; bırakılan dosyalar uyarıyla, veri klasöründe kalanlar sonda `yerinde duruyor:` satırlarıyla bildirilir. Program klasöründe de elle değiştirilen dosya silinmez. Program daha önce kaldırıldıysa aynı komutu paket klasöründeki `uninstall.ps1` ile verin. Ses profilleri, ayarlar, çıktılar ve Lab kayıtları silinmez.
+
+"Değişmemiş" ölçütü:
+
+- Motor ve model dosyaları: SHA-256, kurulum kaydındakiyle aynı olmalı. Kayıtta özet yoksa dosya kalır.
+- Chatterbox `python` ve `site-packages`: binlerce dosyayı özetlemek yerine kurulumda yazılan `echoink-files.txt` listesindeki **boyut ve değişme zamanı** kullanılır. Sınır: ikisi de aynı kalacak şekilde değiştirilen dosya fark edilmez. Listede olmayan klasöre hiç dokunulmaz. Listedeki bir kaynağa ait `__pycache__` önbelleği de silinir.
+- İndirme önbelleği `runtimes\chatterbox\uv-cache` içeriğine bakılmadan silinir; oraya dosya koymayın.
+- Güncelleme eski çalıştırıcıyı aynı ölçütle temizler: sizin eklediğiniz veya değiştirdiğiniz dosya `<ad>.eski-<kod>` klasöründe kalır.
+- Kaldırmada dosyası bırakılan `python` veya `site-packages` sonraki kurulumda elle kurulmuş sayılır (`-ReplaceManual` ister).
 
 ## Paket oluşturma
 
@@ -74,7 +83,7 @@ powershell -ExecutionPolicy Bypass -File D:\echoink-kit\app\install.ps1 -Kit D:\
 
 ## Deneme planı
 
-Tek bir Windows PowerShell 5.1 penceresinde, sırayla. Bir adım beklenen sonucu vermezse durun ve ekrandaki iletiyi kaydedin. İnternet, Go, uv (`pins.json` sürümü) ve yaklaşık 30 GB boş disk gerekir (tahmin, ölçülmedi). İlk komuttaki depo yolunu kendinize göre değiştirin.
+Başlat menüsünden **Windows PowerShell**'i açın (PowerShell 7 değil) ve komutları o tek pencerede sırayla yapıştırın. Bir adım beklenen sonucu vermezse durun ve ekrandaki iletiyi kaydedin. İnternet, Go, uv 0.11.8 ve yaklaşık 30 GB boş disk gerekir (tahmin, ölçülmedi). İlk komuttaki depo yolunu kendinize göre değiştirin.
 
 > **Uyarılar**
 > - Deneme uygulamasında Windows ile başlat ayarını açmayın.
@@ -83,22 +92,24 @@ Tek bir Windows PowerShell 5.1 penceresinde, sırayla. Bir adım beklenen sonucu
 > - `ECHOINK_HOME` yalnız ayarlandığı pencerede geçerlidir; kaybolursa betikler gerçek `%LOCALAPPDATA%\Echoink` klasörüne yazar. Bu yüzden adımlar `$env:ECHOINK_HOME` satırıyla başlar; bu satırı atlamayın.
 > - Çıktının başındaki `veri klasoru:` satırı `C:\et` altında değilse durun (`Ctrl+C`).
 
-**Hazırlık.** `C:\et` varsa plan burada biter.
+**0. Yalnız sözdizimi.** Hiçbir betik çalıştırılmaz, hiçbir şey yazılmaz.
 
 ```powershell
 cd C:\Github\echoink
-if (Test-Path C:\et) { Write-Host "DUR: C:\et zaten var" } else { New-Item -ItemType Directory C:\et | Out-Null; $env:ECHOINK_HOME = 'C:\et\veri'; Write-Host "hazir" }
-```
-
-Beklenen: `hazir`. `DUR` yazdıysa devam etmeyin.
-
-**0. Yalnız sözdizimi.** Betikler çalıştırılmaz.
-
-```powershell
 Get-ChildItem .\packaging\*.ps1 | ForEach-Object { $t = $null; $e = $null; [void][System.Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$t, [ref]$e); "{0}: {1} hata" -f $_.Name, $e.Count; $e }
 ```
 
-Beklenen: her dosya için `0 hata`.
+Beklenen: sekiz dosyanın her biri için `0 hata`.
+
+**Hazırlık.** `C:\et` varsa plan burada biter.
+
+```powershell
+go version
+uv --version
+if (Test-Path C:\et) { Write-Host "DUR: C:\et zaten var" } else { New-Item -ItemType Directory C:\et | Out-Null; $env:ECHOINK_HOME = 'C:\et\veri'; Write-Host "hazir" }
+```
+
+Beklenen: bir Go sürüm satırı, `uv 0.11.8` ile başlayan satır ve `hazir`. Biri eksikse veya `DUR` yazdıysa devam etmeyin.
 
 **1. Paket.**
 
@@ -127,7 +138,7 @@ powershell -ExecutionPolicy Bypass -File C:\et\prog\install-whisper.ps1 -Models 
 Get-ChildItem C:\et\veri -Recurse -Filter *.partial | Select-Object FullName, Length
 ```
 
-Beklenen: liste boş (betik yarım dosyayı siler). Bir `.partial` kalırsa not edin; yeniden çalıştırma üzerine yazar. Sonra:
+Beklenen: liste boş (betik yarım dosyayı siler). Bir `.partial` kalırsa adını not edin; yeniden çalıştırma ona dokunmaz, elle silinir. Sonra:
 
 ```powershell
 $env:ECHOINK_HOME = 'C:\et\veri'
@@ -148,7 +159,7 @@ Get-Content C:\et\veri\runtimes\chatterbox\python\echoink-pin.txt, C:\et\veri\ru
 dir C:\et\veri\runtimes\chatterbox
 ```
 
-Beklenen: `Python 3.11.9`, sonda `chatterbox dosyalari hazir`; `doctor` chatterbox için `ok` gösterir; iki işaret satırı; `.partial` veya `.eski` klasörü yok. Ses üretimi bu planda denenmez.
+Beklenen: `Python 3.11.9`, sonda `chatterbox dosyalari hazir`; `doctor` chatterbox için `ok` gösterir; iki işaret satırı; `dir` çıktısında `python`, `site-packages`, `uv-cache` var, adında `.partial`, `.yeni-` veya `.eski-` geçen bir şey yok. Ses üretimi bu planda denenmez.
 
 **5. Güncelleme.** Önce 0.0.2 paketi:
 
@@ -156,6 +167,7 @@ Beklenen: `Python 3.11.9`, sonda `chatterbox dosyalari hazir`; `doctor` chatterb
 $env:ECHOINK_HOME = 'C:\et\veri'
 powershell -ExecutionPolicy Bypass -File .\packaging\build-package.ps1 -OutDir C:\et\paket -Version 0.0.2
 Set-Content C:\et\prog\benim-notum.txt "korunmali"
+Add-Content C:\et\prog\README.md "benim degisikligim"
 Start-Process C:\et\prog\echoink-desktop.exe
 powershell -ExecutionPolicy Bypass -File C:\et\paket\echoink-0.0.2-win-x64\update.ps1 -InstallDir C:\et\prog -NoShortcut
 ```
@@ -167,10 +179,11 @@ $env:ECHOINK_HOME = 'C:\et\veri'
 powershell -ExecutionPolicy Bypass -File C:\et\paket\echoink-0.0.2-win-x64\update.ps1 -InstallDir C:\et\prog -NoShortcut -Chatterbox
 (Get-Content C:\et\prog\install-manifest.json -Raw | ConvertFrom-Json).version
 Get-Content C:\et\prog\benim-notum.txt
+(Get-ChildItem C:\et\prog -Filter 'README.md.kullanici-yedek-*').Name
 Get-ChildItem C:\et -Directory | Where-Object { $_.Name -like 'prog.*' }
 ```
 
-Beklenen: `guncel:` satırları (paketler yeniden kurulmaz), `0.0.2`, `korunmali`; son komut hiçbir şey yazmaz.
+Beklenen: `guncel:` satırları (paketler yeniden kurulmaz), `0.0.2`, `korunmali`, `README.md.kullanici-yedek-...` adlı bir dosya; son komut hiçbir şey yazmaz.
 
 **6. Çevrimdışı kit.** Kit ayrı bir veri klasörüne kurulur.
 
@@ -195,33 +208,37 @@ $env:ECHOINK_HOME = 'C:\et\veri'
 
 Beklenen: `kitte listede olmayan dosya var, kurulmadi: fazla.txt`.
 
-**7. Kaldırma.**
+**7. Kaldırma.** Önce "sizin" dosyalarınız konur ve bir model bilerek değiştirilir; kaldırma bunlara dokunmamalıdır.
 
 ```powershell
 $env:ECHOINK_HOME = 'C:\et\veri'
-New-Item -ItemType Directory -Force C:\et\veri\voices | Out-Null
+New-Item -ItemType Directory -Force C:\et\veri\voices, C:\et\veri\runtimes\chatterbox\python.eski | Out-Null
 Set-Content C:\et\veri\voices\koru.txt "silinmemeli"
+Set-Content C:\et\veri\runtimes\chatterbox\python.eski\not.txt "benim yedegim"
+Set-Content C:\et\veri\runtimes\chatterbox\site-packages\benim-dosyam.txt "benim"
+Add-Content C:\et\veri\models\whisper\ggml-base.bin "x"
 powershell -ExecutionPolicy Bypass -File C:\et\prog\uninstall.ps1 -InstallDir C:\et\prog -RemoveEngines -WhatIf
 ```
 
-Beklenen: hiçbir şey silinmez; `What if` (veya Windows dilindeki karşılığı) satırlarındaki **bütün yollar `C:\et` altındadır**. Başka bir yol görürseniz durun. Yalnız öyleyse:
+Beklenen: hiçbir şey silinmez; uyarılarda `benim-dosyam.txt` ve `ggml-base.bin` "bırakıldı" olarak geçer; `What if` (veya Windows dilindeki karşılığı) satırlarında `ggml-small.bin` ve `dosyayi sil` geçen çalıştırıcı satırları vardır ve **bütün yollar `C:\et` altındadır**. Başka bir yol görürseniz durun. Yalnız öyleyse:
 
 ```powershell
 $env:ECHOINK_HOME = 'C:\et\veri'
 powershell -ExecutionPolicy Bypass -File C:\et\prog\uninstall.ps1 -InstallDir C:\et\prog -RemoveEngines
 Get-Content C:\et\veri\voices\koru.txt
-Test-Path C:\et\veri\runtimes\chatterbox, C:\et\veri\models\whisper, C:\et\prog\echoink.exe
+Test-Path C:\et\veri\runtimes\chatterbox\python.eski\not.txt, C:\et\veri\runtimes\chatterbox\site-packages\benim-dosyam.txt, C:\et\veri\models\whisper\ggml-base.bin
+Test-Path C:\et\veri\runtimes\chatterbox\python, C:\et\veri\models\whisper\ggml-small.bin, C:\et\prog\echoink.exe
 Get-Content C:\et\prog\benim-notum.txt
 ```
 
-Beklenen: `kaldirma bitti`, `silinmemeli`, `False`, `False`, `False`, `korunmali` (sizin dosyanız ve klasörü kalır). Sonra program kaydı olmadan yeniden:
+Beklenen: aynı iki uyarı, `yerinde duruyor:` satırları, `kaldirma bitti`, `silinmemeli`, üç kez `True`, üç kez `False`, `korunmali`. Sonra program kaydı olmadan yeniden:
 
 ```powershell
 $env:ECHOINK_HOME = 'C:\et\veri'
 powershell -ExecutionPolicy Bypass -File C:\et\paket\echoink-0.0.2-win-x64\uninstall.ps1 -InstallDir C:\et\prog -RemoveEngines
 ```
 
-Beklenen: hata yok, `motor/model kurulum kaydi yok`.
+Beklenen: hata yok, `motor/model kurulum kaydi yok`; `yerinde duruyor:` satırları yine görünür.
 
 **8. Boşluklu ve Türkçe karakterli yol.** Metni bu dosyadan kopyalayın.
 
@@ -241,4 +258,4 @@ Remove-Item Env:ECHOINK_HOME
 $env:ECHOINK_HOME
 ```
 
-Beklenen: boş satır. `C:\et` klasörünü sonuçları kaydettikten sonra silebilirsiniz.
+Beklenen: hiçbir çıktı yok. `C:\et` klasörünü sonuçları kaydettikten sonra silebilirsiniz.
