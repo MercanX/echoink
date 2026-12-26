@@ -34,9 +34,17 @@ const (
 	idVoiceLangLabel
 	idVoiceLang
 	idVoiceFile
+	idVoiceRecord
 	idVoiceFileName
 	idConsent
 	idVoiceAdd
+
+	idWordsHint
+	idWordsLabel
+	idWords
+	idWordsSave
+	idWordsReload
+	idWordsPath
 
 	idLangLabel
 	idLang
@@ -54,6 +62,7 @@ const (
 	idAutostart
 	idSaveSettings
 	idCheck
+	idResetSettings
 )
 
 const (
@@ -61,6 +70,7 @@ const (
 	pageDictate
 	pageSpeak
 	pageVoices
+	pageWords
 	pageSettings
 	pageCount
 )
@@ -113,9 +123,17 @@ func layout(w, h int) map[int]rect {
 	r[idVoiceLangLabel] = rect{m + 330, add - 142, 74, 20}
 	r[idVoiceLang] = rect{m + 408, add - 146, 150, 26}
 	r[idVoiceFile] = rect{m, add - 110, 170, 30}
-	r[idVoiceFileName] = rect{m + 180, add - 104, cw - 180, 20}
+	r[idVoiceRecord] = rect{m + 178, add - 110, 170, 30}
+	r[idVoiceFileName] = rect{m + 358, add - 104, cw - 358, 20}
 	r[idConsent] = rect{m, add - 72, cw, 62}
 	r[idVoiceAdd] = rect{m, row, 180, 30}
+
+	r[idWordsHint] = rect{m, top, cw, 84}
+	r[idWordsLabel] = rect{m, top + 90, cw, 20}
+	r[idWords] = rect{m, top + 112, cw, row - 32 - (top + 112)}
+	r[idWordsPath] = rect{m, row - 26, cw, 20}
+	r[idWordsSave] = rect{m, row, 180, 30}
+	r[idWordsReload] = rect{m + 188, row, 200, 30}
 
 	for i, p := range [][2]int{{idLangLabel, idLang}, {idModelLabel, idModel}, {idDeviceLabel, idDevice},
 		{idHotkeyLabel, idHotkey}, {idModeLabel, idMode}, {idUILabel, idUI}} {
@@ -126,6 +144,7 @@ func layout(w, h int) map[int]rect {
 	r[idAutoPaste] = rect{m, top + 196, cw, 24}
 	r[idAutostart] = rect{m, top + 224, cw, 24}
 	r[idSaveSettings] = rect{m, row, 180, 30}
-	r[idCheck] = rect{m + 188, row, 240, 30}
+	r[idCheck] = rect{m + 188, row, 210, 30}
+	r[idResetSettings] = rect{m + 406, row, 170, 30}
 	return r
 }

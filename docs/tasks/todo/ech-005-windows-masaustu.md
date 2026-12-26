@@ -14,6 +14,10 @@
 - [ ] Aktarımdan önce hedef pencere doğrulaması; odak değiştiyse yazmama – mantık test edildi, gerçek pencerede denenmedi
 - [ ] Pano içeriğini geri yükleme; kullanıcının yeni kopyaladığını ezmeme – mantık test edildi, gerçek panoda denenmedi
 - [ ] TR/EN arayüz, ayarlar, isteğe bağlı açılışta başlatma – dil ve ayar testleri geçti, açılış kaydı denenmedi
+- [ ] Kelime listesi ekranı – yazıldı, gizli pencerede test edildi, ekranda denenmedi
+- [ ] Uygulama içinde profil örneği kaydı; izin işaretsizken eklememe – yazıldı, taklit kayıtla test edildi, gerçek mikrofon denenmedi
+- [ ] Bozuk ayar dosyasında yedekleyerek varsayılana dönme – yazıldı, test edildi; onay penceresi ekranda denenmedi
+- [ ] Mikrofon seçimi – yapılmadı; `internal/audio` ve ayar değişikliği gerekiyor
 - [ ] Çalışmayan pencere ve terminallerin belgelenmesi – beklenen sınırlar yazıldı, denemeyle doğrulanmadı
 
 ## Elle deneme (hepsi NOT RUN)
@@ -23,6 +27,9 @@
 - [ ] Kayıt sırasında pencere değiştirme
 - [ ] Kısayol çakışması; mikrofon yok veya izin kapalı
 - [ ] %150 ölçek ve farklı ölçekli iki ekran
+- [ ] Dikte biter bitmez kısayola yeniden basma (hata düzeltildi, taklit kayıtla test edildi)
+- [ ] Profil örneği kaydı, iptali ve izin işaretsizken ekleme denemesi
+- [ ] Kelimeler ve Ayarlar sayfalarının en küçük pencerede iki dilde görünümü
 - [ ] Tepsiden çıkınca motor süreçlerinin kapanması
 
 ## Çıkış koşulu

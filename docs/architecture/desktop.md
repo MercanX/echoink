@@ -39,7 +39,18 @@ Pencere düğmesi ve tepsi menüsüyle yapılan kayıt her zaman yalnız önizle
 
 Buralarda Yazdır sayfasındaki "Metni kopyala" düğmesi kullanılır.
 
+## Ses profilleri
+- Örnek, WAV dosyası seçilerek veya "Örnek kaydet" düğmesiyle uygulamada kaydedilerek verilir. Mikrofon yalnız bu düğmeyle açılır; aynı düğme ("Kaydı bitir") kaydı bitirir, Esc iptal eder. Örnek kaydı ile dikte aynı anda çalışmaz.
+- Kayıt 16 kHz monodur (servisin bugünkü kaydı); klonlama kalitesine etkisi bilinmiyor.
+- İzin beyanı işaretlenmeden profil eklenmez. Örnek değişince ve profil eklenince işaret kalkar.
+- Kaydedilen örnek veri klasöründe `temp\desktop-sample.wav` olarak durur; profil eklenince, başka örnek seçilince ve çıkışta silinir. Uygulama yarıda kesildiyse sonraki açılışta silinir.
+
+## Kelime listesi
+"Kelimeler" sayfası CLI ile ortak `config\words.txt` dosyasını düzenler. ASCII dışı harf (ç, ğ, ı, ö, ş, ü gibi) içeren kelimeler kaydedilir ama motora verilmez; 600 karakter sınırına sığmayanlar da verilmez. Kaydettikten sonra ikisinin sayısı gösterilir. Kaydetmek dosyadaki `#` açıklama satırlarını siler. Dosya okunamazsa (ör. UTF-8 değilse) üstüne yazılmasın diye kaydetme kapalı kalır.
+
 ## Ayarlar ve dosyalar
+Ayar kaydı yalnız ekrandaki alanları değiştirir; CLI'nın bu arada yaptığı diğer değişiklikler korunur. Ayar dosyası bozuksa "Varsayılana dön…" onay ister, eski dosyayı yedekler ve yedeğin yolunu gösterir.
+
 Dil, STT modeli, ses aygıtı ve varsayılan ses CLI ile ortaktır. Yalnız masaüstüne ait olanlar Echoink veri klasöründe `config\desktop.json` içindedir. Üretilen sesler `output\desktop\` altında kalır; kendiliğinden silinmez.
 
 Açılışta başlatma yalnız kullanıcı seçerse `HKCU\...\Run` altına "Echoink" değeri yazar. Değer o anki exe yolunu tutar; exe taşınırsa ayar kapatılıp yeniden açılmalıdır.
@@ -48,4 +59,4 @@ Açılışta başlatma yalnız kullanıcı seçerse `HKCU\...\Run` altına "Echo
 Pencereyi kapatmak uygulamayı tepside bırakır. Tepsiden çıkış süren işleri iptal eder, `App.Close` ile uygulamanın başlattığı motorları kapatır ve bunlar bitince sonlanır. Windows oturumu kapanırken en çok 4 saniye beklenir.
 
 ## Eksikler
-Mikrofon seçimi (varsayılan aygıt kullanılır), uygulama içinde profil örneği kaydı, kelime listesi ekranı ve model kurma düğmesi yoktur. Onay beyanı, CPU uyarısı ve motor hata ayrıntıları İngilizce arayüzde de Türkçedir.
+Mikrofon seçimi (varsayılan aygıt kullanılır), model kurma düğmesi, Lab ekranı, çeviri modu, iş parçacığı ve ses üretim parametresi ayarları yoktur; bunlar servis değişikliği ister. Onay beyanı, CPU uyarısı ve motor hata ayrıntıları İngilizce arayüzde de Türkçedir.

@@ -1,17 +1,35 @@
 # Son oturum (2026-12-26)
 
+## Masaüstünü deneme adımları
+Uygulama gerçek motor, mikrofon ve kısayolla henüz denenmedi. Sonuçlar [ECH-005](tasks/todo/ech-005-windows-masaustu.md) listesine yazılır.
+1. `bin\echoink-desktop.exe` dosyasını açın. Kısayol başka uygulamadaysa uyarı çıkar; Ayarlar'dan değiştirin.
+2. Ayarlar → "Motor ve modelleri denetle": iki motor ve seçili model "hazır" olmalı.
+3. Yazdır sayfasında "Kaydı başlat" düğmesiyle kısa bir cümle söyleyip kaydı bitirin; metin önizlemeye gelmeli.
+4. Ctrl+Alt+Space tuşlarını basılı tutarak konuşun, bırakın; hemen yeniden basın. İkinci kayıt siz bırakana kadar sürmeli.
+5. Ayarlar'da otomatik yapıştırmayı açıp kaydedin, boş bir Not Defteri penceresinde kısayolla dikte edin. Metin yazılmalı, Enter gönderilmemeli, eski pano içeriği geri gelmeli.
+6. Dikte sürerken başka pencereye geçin: metin yazılmamalı, önizlemede kalmalı.
+7. Kelimeler sayfasına bir İngilizce terim ve bir Türkçe harfli kelime yazıp kaydedin; ikincinin motora verilmeyeceği söylenmeli.
+8. Seslendir sayfasında kısa bir metni seslendirip çalın.
+9. Ses profilleri → "Örnek kaydet": kendi sesinizle 15–20 saniye konuşup bitirin. İzin beyanını işaretlemeden eklemeyi deneyin (reddedilmeli), sonra işaretleyip ekleyin ve bu sesle seslendirin.
+10. Tepsi simgesinden çıkın; Görev Yöneticisi'nde `whisper-cli` veya Echoink'in başlattığı `python` kalmamalı.
+
 ## Biten ve doğrulananlar
 - ECH-001 bitti: `doctor` iki motoru ve dokuz STT modelini "ok" gösteriyor. Komutlar: [CLI](architecture/cli.md).
 - ECH-002: gerçek whisper.cpp ve dokuz model çalışıyor ve ölçüldü ([Lab](lab.md#stt-ölçümü-2026-12-26)); `TestRealEngine` geçti (ECH-006 değişikliğinden sonra yeniden çalıştırılmadı).
 - ECH-003: [Chatterbox worker'ı](../workers/chatterbox/README.md) yazıldı, 10 testi geçti. Gerçek motorla RTX 2060'ta TR/FR/EN ve uzun TR metin üretildi; CPU'da tek iş parçacığıyla TR/FR/EN üretildi (RTF 14–17). İptal ve kapanış iki cihazda denendi ([sonuçlar](lab.md#tts-ölçümü-2026-12-26)). Go'ya bağlandı (`internal/tts`, `lab tts`).
 - ECH-006: kullanıcı komutları, ses profilleri, ayarlar, kelime listesi ve `internal/app` yazıldı. `go build`, `go vet ./...`, `go test -count=1 ./...` ve `TestRealCUDA` geçti; `echoink tts` (cuda) ve `echoink stt` (base) birer kez çalıştı. Geçici varsayılanlar [karar kaydında](project-decisions.md).
+- ECH-005: [masaüstü uygulaması](architecture/desktop.md) yazıldı ve `internal/app` servisini kullanıyor. Testler taklit kayıt ve gizli pencereyle çalışır; ekranda kullanılmadı.
 
 ## Yarım kalanlar ve devam noktası
+- [ECH-005](tasks/todo/ech-005-windows-masaustu.md): yukarıdaki deneme, GUI kararı, mikrofon seçimi.
 - [ECH-002](tasks/todo/ech-002-whisper-stt.md): Türkçe kayıtlarla transkripsiyon ve WER/CER, mikrofon denemesi.
 - [ECH-003](tasks/todo/ech-003-chatterbox-tts.md): izinli sesle profil (kayıt ve onay gelince), dinleme değerlendirmesi, CPU çökmesinin kök nedeni (worker günlüğünü okuma izni gerekiyor).
-- [ECH-006](tasks/todo/ech-006-cli-ve-ses-profilleri.md): masaüstünün `internal/app` servisini kullanması, açık uygulamaya iletme (IPC) kararı, `stt --clipboard`.
+- [ECH-006](tasks/todo/ech-006-cli-ve-ses-profilleri.md): açık uygulamaya iletme (IPC) proje sahibinin onayını bekliyor, `stt --clipboard`. Türkçe harfli kelime ipuçları hâlâ atlanıyor.
+- [ECH-007](tasks/todo/ech-007-kurulum-ve-lisans.md): paketleme betikleri çalıştırılmadı; [geçici seçim](project-decisions.md) onay bekliyor.
 - NOT RUN: izinli sesle klonlama, TTS dinleme değerlendirmesi, Türkçe doğruluk (WER/CER), kelime listesinin etkisi, gerçek mikrofon, hoparlörden çalma, konsolda Ctrl+C, Go üzerinden CPU üretimi, CPU'da sayı/tarih ve teknik metin, ikinci makinede kurulum, `gofmt -l cmd internal`, `go test -race` (cgo kapalı).
-- Taşınacak görev dosyaları (çalışanın taşıma yetkisi yoktu): `todo/ech-001-…` → `done/202612260112-ech-001-cekirdek-ve-lab-iskeleti.md`; `ech-002`, `ech-003`, `ech-006` → `doing/`. Sonra [görev tablosundaki](tasks/README.md) bağlantılar düzeltilir.
+- NOT RUN (masaüstü): gerçek kısayol, mikrofon, pano, metin aktarımı, tepsi, açılışta başlatma, ekran ölçekleme, iki dilde görünüm, çıkışta motor süreçlerinin kapanması.
+- `internal/voice` testleri son değişiklikten sonra NOT RUN: Windows, test ikilisini virüs uyarısıyla engelliyor. Nedeni bilinmiyor. Diğer paketlerin testleri geçti; uygulamanın kendisi derleniyor.
+- Taşınacak görev dosyaları (çalışanın taşıma yetkisi yoktu): `todo/ech-001-…` → `done/202612260112-ech-001-cekirdek-ve-lab-iskeleti.md`; `ech-002`, `ech-003`, `ech-005`, `ech-006` → `doing/`. Sonra [görev tablosundaki](tasks/README.md) bağlantılar düzeltilir.
 
 ## CPU çökmesinin kanıtı
 - Ölçüm betiğinin hata metni: `RuntimeError: worker kapandı, çıkış kodu 3221225477` (`0xC0000005`, erişim ihlali).
@@ -34,4 +52,4 @@
 - Gerçek Türkçe WAV kayıtları ve doğru metinleri (UTF-8); mikrofon denemesi.
 
 ## Commit edilmemiş değişiklikler
-Bütün Go kodu, `go.mod`, `workers/chatterbox` ve bu günün belge değişiklikleri.
+Son commit `90b9d00`. Masaüstü ve belge değişiklikleri, `packaging/`, `docs/licenses.md` commit edilmedi. `go.mod` ile `internal/audio`, `internal/core`, `internal/diag`, `internal/lab` ve `internal/stt` içindeki bazı dosyalar da depoda yok; bu yüzden depodaki son commit tek başına derlenmez. Tam liste: `git status`.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 	"regexp"
 	"runtime"
 	"slices"
@@ -39,20 +40,21 @@ type rig struct {
 	d        dictation
 	events   chan event
 	recorded int
+	clip     audio.Clip // durdurulan kaydın sonucu
 	sent     []string
 	sendErr  error
 }
 
 // newRig mikrofon yerine durdurulana veya iptal edilene kadar bekleyen kayıt koyar.
 func newRig(s fakeSTT) *rig {
-	r := &rig{events: make(chan event, 16)}
+	r := &rig{events: make(chan event, 16), clip: audio.Clip{Samples: make([]float32, 16000)}}
 	r.d.stt = s
 	r.d.notify = func(e event) { r.events <- e }
 	r.d.record = func(ctx context.Context, stop <-chan struct{}, _ time.Duration) (audio.Clip, error) {
 		r.recorded++
 		select {
 		case <-stop:
-			return audio.Clip{Samples: make([]float32, 16000)}, nil
+			return r.clip, nil
 		case <-ctx.Done():
 			return audio.Clip{}, core.ContextError(ctx)
 		}
@@ -148,12 +150,18 @@ func TestDictationCancelAndClose(t *testing.T) {
 
 func TestTasks(t *testing.T) {
 	var ts tasks
-	wait := func(ctx context.Context) { <-ctx.Done() }
-	if !ts.start("a", wait) || ts.start("a", wait) || !ts.start("b", wait) {
+	wait := func(ctx context.Context) func() { <-ctx.Done(); return nil }
+	// Sonuç bildirildiğinde aynı ad yeniden kullanılabilmelidir.
+	done := func(func()) {
+		if ts.active("a") && ts.active("b") {
+			t.Error("biten iş sürüyor görünüyor")
+		}
+	}
+	if !ts.start("a", wait, done) || ts.start("a", wait, done) || !ts.start("b", wait, done) {
 		t.Error("aynı addan tek iş kuralı bozuk")
 	}
 	ts.close()
-	if ts.start("c", wait) {
+	if ts.start("c", wait, done) {
 		t.Error("kapanıştan sonra iş başladı")
 	}
 }
@@ -206,7 +214,7 @@ func TestLocales(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	keys := regexp.MustCompile(`"((?:tab|dictate|speak|voices|settings|mode|device|lang|tray|status|check|confirm|need|why|hotkey|error|app)\.[a-z_]+)"`)
+	keys := regexp.MustCompile(`"((?:tab|dictate|speak|voices|words|settings|mode|device|lang|tray|status|check|confirm|need|why|hotkey|error|app)\.[a-z_]+)"`)
 	for _, m := range keys.FindAllStringSubmatch(string(src), -1) {
 		if tr[m[1]] == "" {
 			t.Errorf("dil dosyasında yok: %s", m[1])
@@ -238,11 +246,12 @@ func TestLayoutFitsWithoutOverlap(t *testing.T) {
 	}
 }
 
-// Gerçek ama gizli pencere kurar; kısayol, tepsi, pano, mikrofon ve açılış
-// kaydına dokunmaz.
-func TestHiddenWindow(t *testing.T) {
+// hiddenUI gerçek ama gizli pencere kurar; kısayol, tepsi, pano, mikrofon ve
+// açılış kaydına dokunmaz. Kayıt ve yazıya çevirme rig'in taklitleridir.
+func hiddenUI(t *testing.T, s fakeSTT) (*ui, *rig) {
+	t.Helper()
 	runtime.LockOSThread()
-	defer runtime.UnlockOSThread()
+	t.Cleanup(runtime.UnlockOSThread)
 	a, err := app.OpenAt(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -251,7 +260,224 @@ func TestHiddenWindow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { procDestroyWindow.Call(u.hwnd); active = nil }()
+	r := newRig(s)
+	u.dict.stt, u.dict.record, u.dict.send = s, r.d.record, r.d.send
+	t.Cleanup(func() {
+		u.shutdown()
+		procDestroyWindow.Call(u.hwnd)
+		active = nil
+	})
+	return u, r
+}
+
+func eventually(t *testing.T, what string, ok func() bool) {
+	t.Helper()
+	for end := time.Now().Add(5 * time.Second); !ok(); time.Sleep(time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("beklenen olmadı: " + what)
+		}
+	}
+}
+
+// Kısayol, önceki kaydın sonucu arayüzde işlenmeden yeniden basılırsa yeni
+// kayıt sürmelidir.
+func TestRestartBeforePreviousResultIsHandled(t *testing.T) {
+	u, _ := hiddenUI(t, fakeSTT{text: "birinci"})
+	inState := func(s state) func() bool { return func() bool { return u.dict.current() == s } }
+	press := func() {
+		if !u.dict.start(nil) {
+			t.Fatal("kayıt başlamadı")
+		}
+		u.holding = true
+	}
+	press()
+	eventually(t, "ilk kayıt", inState(recording))
+	u.endHold()
+	u.dict.wg.Wait() // sonuç kuyrukta, arayüz henüz işlemedi
+	press()
+	eventually(t, "ikinci kayıt", inState(recording))
+	u.runPosted()
+	showWindow(u.hwnd, false)
+	if !u.holding || u.dict.stopping {
+		t.Error("eski sonuç yeni kaydı bitirdi")
+	}
+	if got := getText(u.ctl[idPreview]); got != "birinci" {
+		t.Errorf("ilk kaydın metni kayboldu: %q", got)
+	}
+	if getText(u.ctl[idRecord]) != u.t("dictate.stop") || getText(u.ctl[idStatus]) != u.t("status.recording") {
+		t.Error("süren kayıt görünmüyor")
+	}
+}
+
+// settle arka plan işlerini bekler ve sonuçlarını arayüzde işler.
+func settle(u *ui) {
+	u.tasks.wg.Wait()
+	u.runPosted()
+}
+
+func loud(seconds int) audio.Clip {
+	c := audio.Clip{Samples: make([]float32, seconds*audio.SampleRate)}
+	for i := range c.Samples {
+		c.Samples[i] = 0.5
+	}
+	return c
+}
+
+func TestRecordSampleAndAddProfile(t *testing.T) {
+	u, r := hiddenUI(t, fakeSTT{})
+	u.fillAll()
+	r.clip = loud(6)
+	exists := func() bool { _, err := os.Stat(u.sampleFile()); return err == nil }
+
+	u.command(idVoiceRecord, 0)
+	if u.stopSample == nil || getText(u.ctl[idVoiceRecord]) != u.t("voices.record_stop") {
+		t.Fatal("örnek kaydı başlamadı veya görünmüyor")
+	}
+	if u.startDictation(nil) {
+		t.Error("örnek kaydı sürerken dikte başladı")
+	}
+	u.setChecked(idConsent, true)
+	u.command(idVoiceRecord, 0)
+	settle(u)
+	if u.stopSample != nil || u.voiceFile != u.sampleFile() || !exists() || u.checked(idConsent) {
+		t.Fatalf("kayıt sonrası: örnek %q, izin %v", u.voiceFile, u.checked(idConsent))
+	}
+
+	setText(u.ctl[idVoiceName], "Şule")
+	u.command(idVoiceAdd, 0)
+	settle(u)
+	if list, err := u.app.Voices(); err != nil || len(list) != 0 || getText(u.ctl[idStatus]) != u.t("need.consent") {
+		t.Fatalf("izinsiz profil: %v, %v", list, err)
+	}
+	u.setChecked(idConsent, true)
+	u.command(idVoiceAdd, 0)
+	settle(u)
+	if len(u.voices) != 1 || u.voices[0].Name != "Şule" || u.voices[0].Problem != "" {
+		t.Fatalf("profil eklenmedi: %+v, %s", u.voices, getText(u.ctl[idStatus]))
+	}
+	if exists() || u.voiceFile != "" || u.checked(idConsent) {
+		t.Error("örnek veya izin sonraki profile kaldı")
+	}
+}
+
+func TestSampleIsNotKept(t *testing.T) {
+	u, r := hiddenUI(t, fakeSTT{})
+	exists := func() bool { _, err := os.Stat(u.sampleFile()); return err == nil }
+
+	r.clip = loud(4) // 5 saniyenin altında
+	u.command(idVoiceRecord, 0)
+	u.command(idVoiceRecord, 0)
+	settle(u)
+	if exists() || u.voiceFile != "" || !strings.Contains(getText(u.ctl[idStatus]), "4.0") {
+		t.Errorf("kısa örnek kabul edildi: %s", getText(u.ctl[idStatus]))
+	}
+
+	r.clip = loud(6)
+	u.command(idVoiceRecord, 0)
+	u.cancelAll()
+	settle(u)
+	if exists() || u.voiceFile != "" || u.stopSample != nil {
+		t.Error("iptal edilen örnek kaldı")
+	}
+
+	for _, drop := range []func(){
+		func() { u.setSample(`C:\baska.wav`, 0) }, // kullanıcı başka dosya seçti
+		u.shutdown,
+	} {
+		u.command(idVoiceRecord, 0)
+		u.command(idVoiceRecord, 0)
+		settle(u)
+		if !exists() {
+			t.Fatal("örnek kaydedilmedi")
+		}
+		drop()
+		if exists() {
+			t.Error("kullanılmayan örnek silinmedi")
+		}
+	}
+}
+
+func TestSampleWaitsForDictation(t *testing.T) {
+	u, _ := hiddenUI(t, fakeSTT{})
+	if !u.startDictation(nil) {
+		t.Fatal("dikte başlamadı")
+	}
+	u.command(idVoiceRecord, 0)
+	if u.stopSample != nil {
+		t.Error("dikte sürerken örnek kaydı başladı")
+	}
+}
+
+func TestWords(t *testing.T) {
+	u, _ := hiddenUI(t, fakeSTT{})
+	u.loadWords(false)
+	settle(u)
+	setText(u.ctl[idWords], "Echoink\n\n  Ankara \nŞule\nEchoink\n"+strings.Repeat("a", 700))
+	u.command(idWordsSave, 0)
+	settle(u)
+	want := []string{"Echoink", "Ankara", "Şule", strings.Repeat("a", 700)}
+	if got, err := u.app.Words(); err != nil || !slices.Equal(got, want) {
+		t.Errorf("%q, %v", got, err)
+	}
+	if got := getText(u.ctl[idStatus]); got != u.t("status.words_saved", 4, 1, 1) {
+		t.Errorf("durum %q", got)
+	}
+
+	// Okunamayan dosyanın üstüne boş liste yazılamamalıdır.
+	if err := os.WriteFile(u.app.WordsFile(), []byte{0xff, 0xfe, 'a'}, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	u.command(idWordsReload, 0)
+	settle(u)
+	if r, _, _ := user32.NewProc("IsWindowEnabled").Call(u.ctl[idWordsSave]); r != 0 {
+		t.Error("okunamayan liste kaydedilebiliyor")
+	}
+}
+
+func TestSettingsKeepOtherChangesAndReset(t *testing.T) {
+	u, _ := hiddenUI(t, fakeSTT{})
+	u.load()
+	settle(u)
+	// CLI bu sırada Ayarlar sayfasında olmayan varsayılan sesi değiştirir.
+	sample := filepath.Join(t.TempDir(), "ornek.wav")
+	if err := os.WriteFile(sample, audio.EncodeWAV(loud(6)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := u.app.AddVoice(app.NewVoice{Name: "Şule", Language: "tr", Sample: sample, Consent: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := u.app.UpdateSettings(func(s *app.Settings) { s.Voice = "Şule" }); err != nil {
+		t.Fatal(err)
+	}
+	send(u.ctl[idLang], 0x14E, uintptr(slices.Index(speechLangs, "fr")), 0)
+	u.command(idSaveSettings, 0)
+	u.tasks.wg.Wait() // sonucu işlemek gerçek kısayolu kaydederdi
+	if s, err := u.app.Settings(); err != nil || s.Voice != "Şule" || s.Language != "fr" {
+		t.Errorf("%+v, %v", s, err)
+	}
+
+	file := filepath.Join(filepath.Dir(u.app.WordsFile()), "settings.json")
+	if err := os.WriteFile(file, []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := u.app.Settings(); err == nil {
+		t.Fatal("bozuk ayar okundu")
+	}
+	u.postMu.Lock()
+	u.posted = nil
+	u.postMu.Unlock()
+	u.resetSettings()
+	settle(u)
+	if s, err := u.app.Settings(); err != nil || s != u.settings || s.Language == "fr" {
+		t.Errorf("sıfırlama: %+v, %v", s, err)
+	}
+	if got := getText(u.ctl[idStatus]); !strings.Contains(got, filepath.Dir(file)) {
+		t.Errorf("yedek yolu gösterilmedi: %q", got)
+	}
+}
+
+func TestHiddenWindow(t *testing.T) {
+	u, _ := hiddenUI(t, fakeSTT{})
 	u.settings = app.Settings{Language: "fr", STTModel: "base", TTSDevice: "cpu"}
 	u.voices = []app.Voice{{Name: "Bozuk", Problem: "x"}, {Name: "Şule", Language: "tr"}}
 	u.settings.Voice = "Şule"

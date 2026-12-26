@@ -1,6 +1,6 @@
 # Güvenlik ve gizlilik
 
-Durum: planlanan tasarım; henüz uygulanmadı.
+Durum: bağlayıcı kurallar; kısmen uygulandı. Hangi bölümün yazıldığı [sistem haritasındadır](../system-map.md).
 
 - Mikrofon yalnızca açık kullanıcı işlemiyle kayda alınır; kayıt durumu görünürdür.
 - Arka planda gizli dinleme veya otomatik ağ aktarımı yoktur.
@@ -12,3 +12,4 @@ Durum: planlanan tasarım; henüz uygulanmadı.
 - API anahtarı veya bulut hesabı ilk sürümün zorunlu gereksinimi değildir.
 - Kullanıcı izni olmadan metin başka uygulamaya ya da sunucuya gönderilmez.
 - Kullanıcı verisini silme, dışa aktarma ve profil kaldırma davranışları açıklanır.
+- Profil silinince aynı uygulamada onu kullanan üretim iptal edilir; önceden tamamlanmış ses dosyaları kalır.

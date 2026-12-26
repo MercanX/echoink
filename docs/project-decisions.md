@@ -74,6 +74,19 @@ Biçim: tarih, karar, gerekçe, onaylayan. Yeni kararlar sona eklenir.
 - Yeni bağımlılık: yok.
 - Onaylayan: geliştirici (teknik); proje sahibi onayı yok
 
+## 2026-12-26 — Masaüstü geçici seçimleri (ECH-005)
+- Karar (geçici):
+  - Arayüz doğrudan Win32 API ve Go standart kütüphanesiyle yazıldı. Kalıcı GUI kararı proje sahibinindir.
+  - Varsayılan kısayol Ctrl+Alt+Space, bas-konuş; otomatik yapıştırma kapalı; dikte en çok 5 dk.
+- Gerekçe: Yeni bağımlılık, WebView kurulumu, web sunucusu ve ağ portu gerektirmez. Bedeli: görünüm sade Windows denetimleriyle sınırlı, koyu tema yok.
+- Yeni bağımlılık: yok.
+- Onaylayan: geliştirici (teknik); proje sahibi onayı yok
+
+## 2026-12-26 — Paketleme geçici seçimi (ECH-007)
+- Karar (geçici): ZIP klasörü ve PowerShell 5.1 betikleri. Program `%LOCALAPPDATA%\Programs\Echoink`, veri `%LOCALAPPDATA%\Echoink` altında; çevrimdışı kit ayrı klasör; uv 0.11.8 pakete konur.
+- Doğrulama: betikler çalıştırılmadı (NOT RUN).
+- Onaylayan: proje sahibi onayı yok
+
 ## Açık kararlar
 
 | Konu | Ne zaman |
@@ -81,8 +94,8 @@ Biçim: tarih, karar, gerekçe, onaylayan. Yeni kararlar sona eklenir.
 | Varsayılan Whisper modeli | ECH-004, Lab sonucu |
 | Asgari RAM, CPU ve disk | ECH-004, Lab sonucu |
 | TTS gecikme ve kalite kabul sınırı | ECH-004, proje sahibi dinledikten sonra |
-| GUI kütüphanesi ve paketleyici | İlk teknik prototip sonrası |
-| Varsayılan kısayollar | ECH-005 |
+| GUI kütüphanesi ve paketleyici | İlk teknik prototip sonrası; geçici seçimler yukarıda, proje sahibinin kararı bekleniyor |
+| Varsayılan kısayollar | ECH-005; geçici seçim yukarıda |
 | Yerel IPC. Öneri: her CLI çağrısı TTS modelini yeniden yüklediği için açık uygulamaya iletme yararlı; yalnız aynı kullanıcıya açık named pipe, ağ portu yok. Uygulanmadı | Masaüstü ortak servisi kullanınca, proje sahibi onayıyla |
 | Linux/VPS | İlk Windows sürümünden sonra |
 | Fiyat / ticari model | Belirlenmedi |

@@ -6,6 +6,7 @@ Windows için yerel konuşma-yazı (STT), yazı-ses (TTS) ve izinli ses klonlama
 - ECH-001 bitti: Go çekirdek, `doctor` ve Lab iskeleti çalışıyor.
 - ECH-002 sürüyor: whisper.cpp ve dokuz model gerçek motorla çalışıyor ve ölçüldü; Türkçe doğruluk ve gerçek mikrofon NOT RUN.
 - ECH-003 sürüyor: Chatterbox worker'ı RTX 2060'ta TR/FR/EN ses üretti; CPU'da aralıklı çökme var, izinli ses örneğiyle profil NOT RUN.
+- ECH-005 sürüyor: Windows masaüstü uygulaması derleniyor ve testleri geçiyor; gerçek kısayol, mikrofon, tepsi ve metin aktarımı NOT RUN.
 - ECH-006 sürüyor: CLI komutları, ses profilleri ve ortak servis (`internal/app`) çalışıyor; açık uygulamaya iletme (IPC) yok.
 
 "Devam" denince önce [docs/session-last.md](docs/session-last.md) okunur.
@@ -18,6 +19,7 @@ Windows için yerel konuşma-yazı (STT), yazı-ses (TTS) ve izinli ses klonlama
 - [Mimari](docs/architecture/overview.md)
 - [Motorlar](docs/architecture/engines.md)
 - [CLI](docs/architecture/cli.md)
+- [Masaüstü](docs/architecture/desktop.md)
 - [Veri, kurulum ve dağıtım](docs/architecture/data-and-install.md)
 - [Güvenlik ve gizlilik](docs/architecture/security.md)
 - [Karar kaydı](docs/project-decisions.md)
@@ -41,6 +43,7 @@ Windows için yerel konuşma-yazı (STT), yazı-ses (TTS) ve izinli ses klonlama
 ## Doğrulama
 ```powershell
 go build -o bin/echoink.exe ./cmd/echoink
+go build -ldflags "-H windowsgui" -o bin/echoink-desktop.exe ./cmd/echoink-desktop
 go vet ./...
 go test ./...
 ```

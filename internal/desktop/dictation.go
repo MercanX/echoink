@@ -167,7 +167,8 @@ type tasks struct {
 	wg      sync.WaitGroup
 }
 
-func (t *tasks) start(name string, fn func(context.Context)) bool {
+// start fn'i arka planda çalıştırır; done, sonucunu iş artık sürmüyor sayılırken alır.
+func (t *tasks) start(name string, fn func(context.Context) func(), done func(func())) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.closed || t.running[name] != nil {
@@ -181,15 +182,20 @@ func (t *tasks) start(name string, fn func(context.Context)) bool {
 	t.wg.Add(1)
 	go func() {
 		defer t.wg.Done()
-		defer func() {
-			cancel()
-			t.mu.Lock()
-			delete(t.running, name)
-			t.mu.Unlock()
-		}()
-		fn(ctx)
+		result := fn(ctx)
+		cancel()
+		t.mu.Lock()
+		delete(t.running, name)
+		t.mu.Unlock()
+		done(result)
 	}()
 	return true
+}
+
+func (t *tasks) active(name string) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.running[name] != nil
 }
 
 func (t *tasks) cancel(name string) {
