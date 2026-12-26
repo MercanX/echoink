@@ -54,13 +54,14 @@ Bütün seçenekler: komutun sonuna `--help`. Hepsi `--json` kabul eder.
 - `doctor` çıkış kodu yalnız STT'nin hazır olmasına bağlıdır; TTS durumu JSON'da `tts_ready` alanındadır.
 - `lab tts` metni değil uzunluğunu kaydeder; WAV'lar veri klasöründeki `output/lab-tts` altındadır.
 - `--record` mikrofonu açar; Enter kaydı bitirir, Ctrl+C iptal eder. `--mic` verilmezse `stt` ayardaki mikrofonu, `lab stt` Windows varsayılanını kullanır; `--mic -` Windows varsayılanıdır. Seçili mikrofon takılı değilse başka mikrofona geçilmez, 8 ile biter. `microphones list` mikrofonu açmaz.
+- `models list --json` hazır olmayan modelde `code` yazar: `model_missing` (kurulu değil), `model_corrupt` (bozuk, yarım veya farklı sürüm); başka nedenlerde hata türü, örneğin `not_ready`. `download_bytes` model listesindeki indirme boyutudur; alan yoksa boyut bilinmiyor. Bugün yalnız Chatterbox'ta vardır ve Python ortamını içermez.
 - `models install` modeli internetten indirir ([kurallar](security.md)); başka hiçbir komut model indirmez. Model kurulu ve sağlamsa ağa çıkmaz. Hata veya iptalde yarım dosya silinir; yeniden deneme baştan indirir.
 - `stt --threads` verilmezse ayar, ayar 0 ise 4 kullanılır (işlemci sayısını aşmaz). TTS'i etkilemez.
 - `stt --translate` metni İngilizce verir; varsayılan konuşulan dilde yazmaktır.
 - `stt --clipboard` metni panoya da koyar. Pano hatasında metin yine çıktıya yazılır, JSON'a `error` eklenir ve 1 ile biter.
 - `tts --seed` 0 ile 4294967295 arasıdır; aynı tohumun aynı sesi verdiği NOT RUN.
 - `voice add --consent-lang` onaylanan ve profille saklanan beyanın dilidir (`tr` veya `en`).
-- `lab stt` her modeli `--runs` kez çalıştırır; ilk çağrı soğuk, sonrakiler sıcak yazılır. Kayıtlar veri klasöründeki `lab` altındadır.
+- `lab stt` her modeli `--runs` kez çalıştırır; ilk çağrı soğuk, sonrakiler sıcak yazılır. Kayıtlar veri klasöründeki `lab` altındadır. `lab export` bozuk kayıt varsa dosyanın adını yazıp 4 ile biter.
 - Deney kaydı ve JSON çıktısı transkripti içerir; CSV içermez. Metin ilk çağrınındır; tekrarlar farklı metin üretirse JSON'da `text_varies` doğru olur ve metin çıktısında uyarı yazılır.
 - `--json` ile hata da stdout'a `{"error":{"kind","message","code"}}` olarak yazılır. `code` çeviri için kararlı ayrıntıdır (liste: `internal/core/errors.go`); ayrıntı yoksa `kind` ile aynıdır. `notices` uyarıların `code` ve `message` alanlı halidir. `doctor` ve başarısız deneylerde nesne yerine raporun kendisi döner; başarı çıkış kodundan anlaşılır.
 

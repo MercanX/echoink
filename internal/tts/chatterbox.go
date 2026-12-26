@@ -103,26 +103,63 @@ func (c *Chatterbox) manifest() (workerManifest, error) {
 // CheckFiles çalıştırıcının ve model dosyalarının yerinde ve doğru boyutta
 // olduğunu denetler. Özetleri worker her yüklemede doğrular.
 func (c *Chatterbox) CheckFiles() error {
+	_, err := c.checkFiles()
+	return err
+}
+
+// CheckModel, CheckFiles ile aynı denetimi yapar; ayrıca eksik model dosyasını
+// core.CodeModelMissing, boyutu tutmayanı core.CodeModelCorrupt koduyla bildirir.
+// Üretim hataları bu kodları taşımaz: arayüz onları STT modeli diye açıklıyor.
+func (c *Chatterbox) CheckModel() error {
+	code, err := c.checkFiles()
+	if code != "" {
+		return core.CodedErrorf(code, core.KindNotReady, "%w", err)
+	}
+	return err
+}
+
+// DownloadBytes model dosyalarının listedeki toplam boyutudur; Python ortamını
+// içermez. Liste okunamıyorsa veya bir boyut eksikse 0, yani bilinmiyor.
+func (c *Chatterbox) DownloadBytes() int64 {
 	m, err := c.manifest()
 	if err != nil {
-		return err
+		return 0
+	}
+	var total int64
+	for _, f := range m.Files {
+		if f.Size <= 0 {
+			return 0
+		}
+		total += f.Size
+	}
+	return total
+}
+
+// checkFiles hata model dosyasındaysa kararlı kodunu da döndürür.
+func (c *Chatterbox) checkFiles() (code string, err error) {
+	m, err := c.manifest()
+	if err != nil {
+		return "", err
 	}
 	for _, p := range []string{c.Python, filepath.Join(filepath.Dir(filepath.Dir(c.Python)), "site-packages")} {
 		if _, err := os.Stat(p); err != nil {
-			return core.Errorf(core.KindNotReady, "Chatterbox kurulu değil: %s", p)
+			return "", core.Errorf(core.KindNotReady, "Chatterbox kurulu değil: %s", p)
 		}
 	}
 	for _, f := range m.Files {
 		p := filepath.Join(c.Models, m.Revision, f.Name)
 		st, err := os.Stat(p)
+		if errors.Is(err, os.ErrNotExist) {
+			return core.CodeModelMissing, core.Errorf(core.KindNotReady, "Chatterbox model dosyası yok: %s", p)
+		}
 		if err != nil {
-			return core.Errorf(core.KindNotReady, "Chatterbox model dosyası yok: %s", p)
+			return "", core.Errorf(core.KindNotReady, "Chatterbox model dosyasına erişilemedi: %w", err)
 		}
 		if st.Size() != f.Size {
-			return core.Errorf(core.KindNotReady, "Chatterbox model dosyası yarım veya farklı sürüm: %s", p)
+			return core.CodeModelCorrupt, core.Errorf(core.KindNotReady, "Chatterbox model dosyası yarım veya farklı sürüm: %s", p)
 		}
 	}
-	return nil
+	return "", nil
 }
 
 // Health dosyaları denetler ve worker'ın açılıp yanıt verdiğini dener. Modeli

@@ -3,6 +3,7 @@ package stt
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -100,7 +101,7 @@ func (w *Whisper) Load(ctx context.Context, name string) error {
 		return err
 	}
 	err := verifyFile(ctx, w.ModelDir, m.File)
-	if core.KindOf(err) == core.KindNotReady {
+	if errors.Is(err, errMismatch) { // açılamayan veya okunamayan dosya bozuk sayılmaz
 		return core.CodedErrorf(core.CodeModelCorrupt, core.KindNotReady, "%w", err)
 	}
 	return err
@@ -122,11 +123,11 @@ func (w *Whisper) Transcribe(ctx context.Context, req Request) (*Result, error) 
 	if err := w.Load(ctx, req.Model); err != nil {
 		return nil, err
 	}
-	dir, err := w.workDir()
+	dir, release, err := w.workDir()
 	if err != nil {
 		return nil, err
 	}
-	defer os.RemoveAll(dir) // ses ve metin hata ve iptalde de silinir
+	defer release() // ses ve metin hata ve iptalde de silinir
 
 	const input = "input.wav"
 	if err := os.WriteFile(filepath.Join(dir, input), audio.EncodeWAV(req.Audio), 0o600); err != nil {
@@ -188,31 +189,58 @@ func (w *Whisper) Transcribe(ctx context.Context, req Request) (*Result, error) 
 
 func outName(i int) string { return "out" + strconv.Itoa(i) }
 
-const workPrefix = "stt-"
+const (
+	workPrefix = "stt-"
+	// Bu önekli klasörün sahibi, iş sürerken yanındaki ".lock" dosyasını kilitli
+	// tutar. Önek ayrıdır, çünkü kilit bilmeyen eski sürümün klasörü boşta sanılmamalı.
+	ownedPrefix = workPrefix + "kilit-"
+)
 
-// workDir bu çağrıya özel boş klasör açar; çökme sonrası kalan eski klasörleri siler.
-func (w *Whisper) workDir() (string, error) {
+func workLock(dir string) string { return dir + ".lock" }
+
+// workDir bu çağrıya özel boş klasör açar; çökme sonrası kalan klasörleri siler.
+// release klasörü siler ve kilidi bırakır. Kilit klasörden önce alınır, sonra
+// bırakılır; başka bir süreç klasörü hiçbir an sahipsiz görmez.
+func (w *Whisper) workDir() (dir string, release func(), err error) {
 	if err := os.MkdirAll(w.TempDir, 0o700); err != nil {
-		return "", core.Errorf(core.KindInternal, "geçici klasör açılamadı: %w", err)
+		return "", nil, core.Errorf(core.KindInternal, "geçici klasör açılamadı: %w", err)
 	}
 	w.CleanTemp()
-	dir, err := os.MkdirTemp(w.TempDir, workPrefix)
+	dir = filepath.Join(w.TempDir, ownedPrefix+core.NewID())
+	unlock, err := core.LockFile(workLock(dir), 0)
 	if err != nil {
-		return "", core.Errorf(core.KindInternal, "geçici klasör açılamadı: %w", err)
+		return "", nil, core.Errorf(core.KindInternal, "geçici klasör kilitlenemedi: %w", err)
 	}
-	return dir, nil
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		unlock()
+		return "", nil, core.Errorf(core.KindInternal, "geçici klasör açılamadı: %w", err)
+	}
+	return dir, func() { _ = os.RemoveAll(dir); unlock() }, nil
 }
 
 // CleanTemp çökme sonrası kalan, ses ve metin içerebilen çalışma klasörlerini
-// siler. Bir günden yeni klasör süren bir işin olabilir; ona dokunmaz.
+// siler. Kilidi tutulan klasör süren bir işindir, yaşı ne olursa olsun ona
+// dokunmaz. Sahibi kilitten anlaşılamayan klasörü ancak bir günden eskiyse siler.
 func (w *Whisper) CleanTemp() {
 	entries, _ := os.ReadDir(w.TempDir)
 	for _, e := range entries {
 		if !e.IsDir() || !strings.HasPrefix(e.Name(), workPrefix) {
 			continue
 		}
+		dir := filepath.Join(w.TempDir, e.Name())
+		if strings.HasPrefix(e.Name(), ownedPrefix) {
+			unlock, err := core.LockFile(workLock(dir), 0)
+			if err == nil {
+				_ = os.RemoveAll(dir)
+				unlock()
+				continue
+			}
+			if core.KindOf(err) == core.KindTimeout {
+				continue
+			}
+		}
 		if st, err := e.Info(); err == nil && time.Since(st.ModTime()) > 24*time.Hour {
-			_ = os.RemoveAll(filepath.Join(w.TempDir, e.Name()))
+			_ = os.RemoveAll(dir)
 		}
 	}
 }

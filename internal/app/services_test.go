@@ -183,8 +183,86 @@ func TestLabResultsHideContent(t *testing.T) {
 	if b, _ := json.Marshal(list); bytes.Contains(b, []byte("gizli")) {
 		t.Errorf("içerik sızdı: %s", b)
 	}
-	put(t, filepath.Join(store.Dir, "2.json"), []byte("{bozuk"))
+	if list, notices, err := a.LabResultsNotices(); err != nil || len(list) != 1 || len(notices) != 0 {
+		t.Errorf("sağlam kayıtlar = %+v, %+v, %v", list, notices, err)
+	}
+	put(t, filepath.Join(store.Dir, "2.json"), []byte("{bozuk gizli"))
 	if _, err := a.LabResults(); core.KindOf(err) != core.KindInput {
 		t.Errorf("bozuk kayıt sessizce geçildi: %v", err)
+	}
+	list, notices, err := a.LabResultsNotices()
+	if err != nil || len(list) != 1 || list[0].Model != "base" {
+		t.Errorf("bozuk kayıt sağlamı engelledi: %+v, %v", list, err)
+	}
+	if len(notices) != 1 || notices[0].Code != "lab_records_skipped" || !strings.HasPrefix(notices[0].Message, "1 ") {
+		t.Errorf("uyarı = %+v", notices)
+	}
+	if b, _ := json.Marshal([]any{list, notices}); bytes.Contains(b, []byte("gizli")) {
+		t.Errorf("içerik sızdı: %s", b)
+	}
+}
+
+func TestModelStatusCodesAndSize(t *testing.T) {
+	a, dir, _ := openWithWorker(t)
+	files := a.whisper.Manifest.Models.Files[:2]
+	a.whisper.Manifest.Models.Files = files
+	put(t, filepath.Join(a.whisper.ModelDir, files[1].Path), []byte("<html>indirme hatası</html>"))
+	status := func() []ModelStatus {
+		t.Helper()
+		list, err := a.Models(context.Background())
+		if err != nil || len(list) != 3 {
+			t.Fatalf("modeller = %+v, %v", list, err)
+		}
+		return list
+	}
+	list := status()
+	if list[0].Code != "model_missing" || list[1].Code != "model_corrupt" || list[0].Ready || list[1].Ready {
+		t.Errorf("STT = %+v", list[:2])
+	}
+	if !list[2].Ready || list[2].Code != "" || list[2].DownloadBytes != 5 {
+		t.Errorf("TTS = %+v", list[2])
+	}
+	if b, _ := json.Marshal(list[0]); bytes.Contains(b, []byte("download_bytes")) {
+		t.Errorf("bilinmeyen boyut yazıldı: %s", b)
+	}
+
+	model := filepath.Join(a.speech.Models, "abc", "m.bin")
+	put(t, model, []byte("yar"))
+	if m := status()[2]; m.Code != "model_corrupt" || m.Ready {
+		t.Errorf("yarım TTS modeli = %+v", m)
+	}
+	if err := os.Remove(model); err != nil {
+		t.Fatal(err)
+	}
+	if m := status()[2]; m.Code != "model_missing" || m.DownloadBytes != 5 {
+		t.Errorf("eksik TTS modeli = %+v", m)
+	}
+	// Arayüz model_* kodlarını STT modeli diye açıklar; üretim hatası onları taşımamalı.
+	_, err := a.Speak(context.Background(), TTSRequest{Text: "a", Voice: BuiltinVoice, Output: filepath.Join(dir, "a.wav")})
+	if core.CodeOf(err) != "not_ready" {
+		t.Errorf("üretim hatası = %v (%s)", err, core.CodeOf(err))
+	}
+	put(t, filepath.Join(filepath.Dir(a.speech.Worker), "model.json"), []byte(`{"revision":"abc","files":[{"name":"m.bin","size":5},{"name":"n.bin"}]}`))
+	if m := status()[2]; m.DownloadBytes != 0 {
+		t.Errorf("eksik boyutla toplam uyduruldu: %+v", m)
+	}
+}
+
+// Kilitli klasörün korunması stt paketinde sınanır.
+func TestOpenRemovesAbandonedSpeech(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "Veri ğ")
+	crashed, unknown := filepath.Join(home, "temp", "stt-kilit-1"), filepath.Join(home, "temp", "stt-1")
+	put(t, filepath.Join(crashed, "input.wav"), []byte("ses"))
+	put(t, filepath.Join(unknown, "input.wav"), []byte("ses"))
+	a, err := OpenAt(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	if _, err := os.Stat(crashed); !os.IsNotExist(err) {
+		t.Errorf("sahipsiz ses kaldı: %v", err)
+	}
+	if _, err := os.Stat(unknown); err != nil {
+		t.Errorf("sahibi bilinmeyen yeni klasör silindi: %v", err)
 	}
 }

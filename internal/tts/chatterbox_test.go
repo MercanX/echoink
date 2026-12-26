@@ -78,6 +78,9 @@ func fakeWorker(mode string) {
 			say(map[string]any{"event": "progress", "id": id, "chunk": 1, "chunks": 1})
 			switch text := m["text"].(string); {
 			case strings.HasPrefix(text, "çök"):
+				// Python izleri ve kütüphane çıktısı metni içerebilir.
+				fmt.Fprintln(os.Stderr, "Traceback:", text)
+				fmt.Println("Traceback:", text)
 				os.Exit(5)
 			case strings.HasPrefix(text, "bekle"):
 				waiting = id
@@ -204,10 +207,13 @@ func TestSynthesizeKeepsWorkerAndSwitchesDevice(t *testing.T) {
 func TestCrashIsReportedAndWorkerRestarts(t *testing.T) {
 	c, r := setup(t, "ok")
 	good := r.Text
-	r.Text = "çök"
+	r.Text = "çök gizli-metin"
 	_, err := c.Synthesize(context.Background(), r)
 	if core.KindOf(err) != core.KindEngine || !strings.Contains(err.Error(), "0x5") {
 		t.Fatalf("err = %v", err)
+	}
+	if strings.Contains(err.Error(), "gizli") {
+		t.Errorf("hata iletisine kullanıcının metni karıştı: %v", err)
 	}
 	assertNoPartial(t, r)
 	r.Text = good

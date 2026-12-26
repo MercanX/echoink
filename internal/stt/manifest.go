@@ -66,6 +66,8 @@ func (m Manifest) model(name string) (Model, bool) {
 	return Model{}, false
 }
 
+var errMismatch = errors.New("dosya bozuk veya farklı sürüm (SHA-256 uyuşmuyor)")
+
 // verifyFile dosyanın varlığını ve SHA-256 özetini denetler.
 func verifyFile(ctx context.Context, dir string, f File) error {
 	path := filepath.Join(dir, f.Path)
@@ -93,7 +95,7 @@ func verifyFile(ctx context.Context, dir string, f File) error {
 		}
 	}
 	if got := hex.EncodeToString(h.Sum(nil)); !strings.EqualFold(got, f.SHA256) {
-		return core.Errorf(core.KindNotReady, "dosya bozuk veya farklı sürüm (SHA-256 uyuşmuyor): %s", path)
+		return core.Errorf(core.KindNotReady, "%w: %s", errMismatch, path)
 	}
 	return nil
 }

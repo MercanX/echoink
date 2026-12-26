@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
 	"time"
 
@@ -13,8 +14,9 @@ import (
 
 // Uyarı kodları; kelime listesi uyarılarının kodları stt paketindedir.
 const (
-	NoticeCPUSlow         = "cpu_slow"
-	NoticeVoiceNotUpdated = "voice_setting_not_updated"
+	NoticeCPUSlow           = "cpu_slow"
+	NoticeVoiceNotUpdated   = "voice_setting_not_updated"
+	NoticeLabRecordsSkipped = "lab_records_skipped"
 )
 
 // ConsentText izin beyanının "tr" veya "en" metnidir; başka dilde boştur. Aynı
@@ -62,7 +64,7 @@ func (a *App) InstallModel(ctx context.Context, name string, progress func(done,
 }
 
 // LabResults kayıtlı Lab deneylerinin içeriksiz özetleridir, eskiden yeniye.
-// Yalnız okur. Bozuk kayıt varsa hata döner.
+// Yalnız okur. Bozuk kayıt varsa hata döner; sağlamlar için LabResultsNotices.
 func (a *App) LabResults() ([]lab.Summary, error) {
 	list, err := lab.Store{Dir: filepath.Join(a.home, "lab")}.All()
 	if err != nil {
@@ -73,6 +75,26 @@ func (a *App) LabResults() ([]lab.Summary, error) {
 		out = append(out, e.Summary())
 	}
 	return out, nil
+}
+
+// LabResultsNotices, LabResults gibidir ama bozuk kayıt listeyi engellemez:
+// sağlam kayıtlar döner, bozukların sayısı NoticeLabRecordsSkipped ile bildirilir.
+func (a *App) LabResultsNotices() ([]lab.Summary, []core.Notice, error) {
+	list, corrupt, err := lab.Store{Dir: filepath.Join(a.home, "lab")}.Readable()
+	if err != nil {
+		return nil, nil, err
+	}
+	out := []lab.Summary{}
+	for _, e := range list {
+		out = append(out, e.Summary())
+	}
+	if corrupt == 0 {
+		return out, nil, nil
+	}
+	return out, []core.Notice{{
+		Code:    NoticeLabRecordsSkipped,
+		Message: fmt.Sprintf("%d Lab kaydı bozuk veya okunamıyor; listede gösterilmiyor.", corrupt),
+	}}, nil
 }
 
 func messages(list []core.Notice) []string {

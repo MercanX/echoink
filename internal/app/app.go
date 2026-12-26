@@ -124,6 +124,11 @@ type ModelStatus struct {
 	Ready   bool   `json:"ready"`
 	Default bool   `json:"default"` // ayarda seçili STT modeli
 	Detail  string `json:"detail,omitempty"`
+	// Code hazır olmayan modelin kararlı nedenidir: core.CodeModelMissing,
+	// core.CodeModelCorrupt veya başka nedenlerde hata türü ("not_ready").
+	Code string `json:"code,omitempty"`
+	// DownloadBytes model listesindeki indirme boyutudur; 0 ise bilinmiyor.
+	DownloadBytes int64 `json:"download_bytes,omitempty"`
 }
 
 // App ortak servistir. Open ile açılır, Close ile kapatılır.
@@ -563,15 +568,16 @@ func (a *App) Models(ctx context.Context) ([]ModelStatus, error) {
 	list := []ModelStatus{}
 	add := func(m ModelStatus, err error) {
 		if m.Ready = err == nil; err != nil {
-			m.Detail = err.Error()
+			m.Detail, m.Code = err.Error(), core.CodeOf(err)
 		}
 		list = append(list, m)
 	}
+	// STT listesinde boyut yok; DownloadBytes bu modellerde bilinmiyor kalır.
 	for _, m := range a.whisper.Manifest.Models.Files {
 		err := a.whisper.Load(ctx, m.Name)
 		add(ModelStatus{Name: m.Name, Engine: "whisper.cpp", Default: m.Name == s.STTModel}, err)
 	}
-	add(ModelStatus{Name: "chatterbox-multilingual", Engine: "chatterbox"}, a.speech.CheckFiles())
+	add(ModelStatus{Name: "chatterbox-multilingual", Engine: "chatterbox", DownloadBytes: a.speech.DownloadBytes()}, a.speech.CheckModel())
 	if ctx.Err() != nil {
 		return nil, core.ContextError(ctx)
 	}

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/csv"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -277,6 +278,41 @@ func (s Store) All() ([]Experiment, error) {
 		list = append(list, e)
 	}
 	return list, nil
+}
+
+// Readable okunabilen kayıtları eskiden yeniye, okunamayan veya bozuk olanların
+// sayısıyla birlikte döndürür. Klasör yoksa liste boştur.
+func (s Store) Readable() (list []Experiment, corrupt int, err error) {
+	list = []Experiment{}
+	entries, err := os.ReadDir(s.Dir) // ada göre sıralıdır; kimlik zamanla başlar
+	if errors.Is(err, os.ErrNotExist) {
+		// Windows, yol klasör değil dosyaysa da "yok" der; o durum hatadır.
+		if _, statErr := os.Stat(s.Dir); errors.Is(statErr, os.ErrNotExist) {
+			return list, 0, nil
+		}
+	}
+	if err != nil {
+		return nil, 0, core.Errorf(core.KindInternal, "deney klasörü okunamadı: %w", err)
+	}
+	for _, f := range entries {
+		if !strings.EqualFold(filepath.Ext(f.Name()), ".json") {
+			continue
+		}
+		data, err := core.ReadFile(filepath.Join(s.Dir, f.Name()))
+		if errors.Is(err, os.ErrNotExist) { // bu sırada silinmiş
+			continue
+		}
+		var e Experiment
+		if err == nil {
+			err = json.Unmarshal(data, &e)
+		}
+		if err != nil || e.ID == "" { // "null" ve "{}" hatasız çözülür ama kayıt değildir
+			corrupt++
+			continue
+		}
+		list = append(list, e)
+	}
+	return list, corrupt, nil
 }
 
 // WriteJSON deneyleri tek bir JSON nesnesi olarak yazar.

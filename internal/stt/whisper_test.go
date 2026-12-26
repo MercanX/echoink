@@ -1,6 +1,7 @@
 package stt
 
 import (
+	"bufio"
 	"context"
 	"crypto/sha256"
 	"encoding/binary"
@@ -8,9 +9,11 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -26,6 +29,16 @@ func TestMain(m *testing.M) {
 		os.Exit(m.Run())
 	}
 	if len(os.Args) == 2 && os.Args[1] == "--help" {
+		os.Exit(0)
+	}
+	if mode == "own" { // iş sürdüren başka bir Echoink süreci; klasör yolunu yazar
+		dir, _, err := (&Whisper{TempDir: os.Args[1]}).workDir()
+		if err != nil {
+			os.Exit(1)
+		}
+		_ = os.WriteFile(filepath.Join(dir, "input.wav"), []byte("ses"), 0o600)
+		fmt.Println(dir)
+		time.Sleep(time.Minute)
 		os.Exit(0)
 	}
 	fakeWhisper(mode)
@@ -287,6 +300,103 @@ func TestCleanTempKeepsRecentAndForeignFolders(t *testing.T) {
 	if len(left) != 2 || left[0].Name() != "baska" || left[1].Name() != "stt-yeni" {
 		t.Errorf("kalan = %v", left)
 	}
+}
+
+// Kilidi gerçekten başka bir süreç tutar; süreç öldürülünce klasör sahipsiz kalır.
+func TestCleanTempRespectsOtherProcess(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := &Whisper{TempDir: filepath.Join(t.TempDir(), "geçici ğ")}
+	cmd := exec.Command(exe, w.TempDir)
+	cmd.Env = append(os.Environ(), "ECHOINK_FAKE_WHISPER=own")
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	kill := sync.OnceFunc(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
+	defer kill()
+	line, err := bufio.NewReader(out).ReadString('\n')
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := strings.TrimSpace(line)
+	old := time.Now().Add(-48 * time.Hour)
+	if err := os.Chtimes(dir, old, old); err != nil {
+		t.Fatal(err)
+	}
+	w.CleanTemp()
+	if _, err := os.Stat(filepath.Join(dir, "input.wav")); err != nil {
+		t.Fatalf("süren işin sesi silindi: %v", err)
+	}
+	kill()
+	now := time.Now()
+	if err := os.Chtimes(dir, now, now); err != nil {
+		t.Fatal(err)
+	}
+	w.CleanTemp()
+	assertTempEmpty(t, w)
+}
+
+func TestCleanTempKeepsRunningTranscription(t *testing.T) {
+	w := setup(t, "hang")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { _, err := w.Transcribe(ctx, request()); done <- err }()
+	find := func() []string {
+		var found []string
+		entries, _ := os.ReadDir(w.TempDir)
+		for _, e := range entries {
+			p := filepath.Join(w.TempDir, e.Name(), "input.wav")
+			if _, err := os.Stat(p); err == nil {
+				found = append(found, p)
+			}
+		}
+		return found
+	}
+	for end := time.Now().Add(20 * time.Second); len(find()) == 0; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("iş başlamadı")
+		}
+	}
+	(&Whisper{TempDir: w.TempDir}).CleanTemp()
+	if len(find()) != 1 {
+		t.Error("süren işin sesi silindi")
+	}
+	cancel()
+	if err := <-done; core.KindOf(err) != core.KindCanceled {
+		t.Errorf("err = %v", err)
+	}
+	assertTempEmpty(t, w)
+}
+
+func TestLoadCodes(t *testing.T) {
+	w := setup(t, "ok")
+	model := filepath.Join(w.ModelDir, "tiny.bin")
+	check := func(name, want string) {
+		t.Helper()
+		if err := w.Load(context.Background(), "tiny"); core.CodeOf(err) != want {
+			t.Errorf("%s: %v (%s), beklenen %q", name, err, core.CodeOf(err), want)
+		}
+	}
+	check("sağlam", "")
+	write(t, model, append(modelBytes(51865), 'x'))
+	check("özeti tutmayan", "model_corrupt")
+	write(t, model, []byte("yarım"))
+	check("başlığı bozuk", "model_corrupt")
+	// Başka programın kilitlediği dosya bozuk sayılmamalı; yeniden indirmek çözmez.
+	unlock, err := core.LockFile(model, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check("kilitli", "not_ready")
+	unlock() // dosyayı da siler
+	check("eksik", "model_missing")
 }
 
 func TestUnlistedDLLBlocksEngine(t *testing.T) {
