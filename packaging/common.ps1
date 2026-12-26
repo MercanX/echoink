@@ -60,6 +60,17 @@ function Get-Tree([string]$Root) {
     }
 }
 
+# install.ps1'in gecici eski program klasorleri: <program>.eski-<8 onaltilik>.
+# Elle alinmis "<program>.eski" gibi kopyalar bunlardan sayilmaz.
+function Find-Previous([string]$Target) {
+    $parent = Split-Path -Parent $Target
+    if (-not $parent -or -not (Test-Path -LiteralPath $parent)) { return }
+    $pattern = '^' + [regex]::Escape((Split-Path -Leaf $Target)) + '\.eski-[0-9a-f]{8}$'
+    Get-ChildItem -LiteralPath $parent -Directory -Force |
+        Where-Object { $_.Name -match $pattern -and (Test-Path -LiteralPath "$($_.FullName)\install-manifest.json") } |
+        ForEach-Object { $_.FullName }
+}
+
 # Kitteki her dosya SHA256SUMS.txt icinde olmali ve ozeti tutmali.
 function Assert-Kit([string]$Kit) {
     $base = (Get-FullPath $Kit).TrimEnd('\')
@@ -104,7 +115,7 @@ function Get-PinnedFile([string]$Source, [string]$Destination, [string]$Sha256, 
         if ($KeepExisting -and (Test-Path -LiteralPath $Destination)) {
             $backup = "$Destination.yedek-$(Get-Date -Format 'yyyyMMdd-HHmmssfff')"
             Move-Item -LiteralPath $Destination -Destination $backup
-            Write-Host "kurulumun koymadigi farkli dosya yedeklendi: $backup"
+            Write-Host "farkli dosya (elle konmus veya degistirilmis) yedeklendi: $backup"
         }
         Move-Item -LiteralPath $partial -Destination $Destination -Force
     } finally {
@@ -113,12 +124,15 @@ function Get-PinnedFile([string]$Source, [string]$Destination, [string]$Sha256, 
     return $true
 }
 
-# Veri klasorune sabit ozetli dosya koyar ve kurulum kaydina yazar.
-# Kayitta olmayan (elle konmus) farkli bir dosyanin uzerine yedeksiz yazilmaz.
+# Veri klasorune sabit ozetli dosya koyar; yolunu ve ozetini kurulum kaydina yazar.
+# Diskteki farkli dosya yalniz ozeti kayittakiyle ayniysa (kurulumun koydugu,
+# degismemis dosya) yedeksiz ezilir; aksi halde yedeklenir. Yedek kayda girmez,
+# bu yuzden kaldirma onu silmez.
 function Install-Pinned([string]$DataDir, [string]$Relative, [string]$Source, [string]$Sha256) {
     $destination = Resolve-Inside $DataDir $Relative
-    $ours = (Read-Record $DataDir).files -contains $Relative
-    if (Get-PinnedFile $Source $destination $Sha256 -KeepExisting:(-not $ours)) { Add-Record $DataDir 'files' $Relative }
+    $recorded = (Read-Record $DataDir).hashes[$Relative]
+    $unchanged = $recorded -and (Test-Hash $destination $recorded)
+    if (Get-PinnedFile $Source $destination $Sha256 -KeepExisting:(-not $unchanged)) { Add-Record $DataDir 'files' $Relative $Sha256 }
 }
 
 # Calistirici klasorlerinin isaret dosyasinda (echoink-pin.txt) beklenen icerik.
@@ -141,17 +155,21 @@ function Read-Pin([string]$Dir) {
 # Kurulumun koydugu dosya ve klasorlerin kaydi. Kaldirma yalniz bunlari siler.
 function Read-Record([string]$DataDir) {
     $path = Join-Path $DataDir 'config\installed-components.json'
-    $r = @{ files = @(); dirs = @() }
+    $r = @{ files = @(); dirs = @(); hashes = @{} }
     if (Test-Path -LiteralPath $path) {
         $j = Get-Content -LiteralPath $path -Raw -Encoding UTF8 | ConvertFrom-Json
         $r.files = @($j.files); $r.dirs = @($j.dirs)
+        if ($j.PSObject.Properties['hashes']) {
+            foreach ($p in $j.hashes.PSObject.Properties) { $r.hashes[$p.Name] = $p.Value }
+        }
     }
     return $r
 }
 
-function Add-Record([string]$DataDir, [string]$Kind, [string]$Relative) {
+function Add-Record([string]$DataDir, [string]$Kind, [string]$Relative, [string]$Sha256) {
     $r = Read-Record $DataDir
     if ($r[$Kind] -notcontains $Relative) { $r[$Kind] = @($r[$Kind]) + $Relative }
+    if ($Sha256) { $r.hashes[$Relative] = $Sha256 }
     New-Item -ItemType Directory -Force (Join-Path $DataDir 'config') | Out-Null
     $path = Join-Path $DataDir 'config\installed-components.json'
     ConvertTo-Json $r -Depth 3 | Set-Content -LiteralPath "$path.tmp" -Encoding UTF8

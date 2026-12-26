@@ -21,16 +21,25 @@ if ("$target\".StartsWith("$data\", [StringComparison]::OrdinalIgnoreCase) -or
     throw "program klasoru veri klasoruyle ic ice olamaz: $target"
 }
 # Yeni surum yan klasorde hazirlanir, eski surum yer degistirirken saklanir.
-$staging = "$target.yeni"
-$previous = "$target.eski"
-foreach ($dir in $target, $staging, $previous) {
+# Adlar her calistirmada benzersizdir: betik yalniz kendi olusturdugunu siler.
+$run = [guid]::NewGuid().ToString('N').Substring(0, 8)
+$staging = "$target.yeni-$run"
+$previous = "$target.eski-$run"
+$leftovers = @(Find-Previous $target)
+foreach ($dir in @($target) + $leftovers) {
     if ("$PSScriptRoot\".StartsWith("$dir\", [StringComparison]::OrdinalIgnoreCase)) {
         throw "install.ps1 kurulu klasorden degil, acilmis paket klasorunden calistirilir: $PSScriptRoot"
     }
 }
-if (-not (Test-Path -LiteralPath $target) -and (Test-Path -LiteralPath "$previous\install-manifest.json")) {
-    [IO.Directory]::Move($previous, $target)
-    Write-Host "yarim kalan guncelleme geri alindi: $target"
+if ($leftovers.Count -gt 0) {
+    if (Test-Path -LiteralPath $target) {
+        Write-Warning "onceki guncellemeden kalan klasor silinmedi: $($leftovers -join ', ')"
+    } elseif ($leftovers.Count -eq 1) {
+        [IO.Directory]::Move($leftovers[0], $target)
+        Write-Host "yarim kalan guncelleme geri alindi: $target"
+    } else {
+        throw "birden fazla yarim guncelleme klasoru var; dogru olani '$target' adiyla geri adlandirin: $($leftovers -join ', ')"
+    }
 }
 $record = Join-Path $target 'install-manifest.json'
 if (Test-Path -LiteralPath $target) {
@@ -38,14 +47,6 @@ if (Test-Path -LiteralPath $target) {
     if (-not (Test-Path -LiteralPath $record) -and @(Get-ChildItem -LiteralPath $target -Force).Count -gt 0) {
         throw "klasor bos degil ve Echoink kurulumu degil: $target"
     }
-}
-foreach ($dir in $staging, $previous) {
-    if (-not (Test-Path -LiteralPath $dir)) { continue }
-    if (-not (Test-Path -LiteralPath "$dir\install-manifest.json") -and @(Get-ChildItem -LiteralPath $dir -Force).Count -gt 0) {
-        throw "klasor Echoink'e ait gorunmuyor, silinmedi; tasiyin veya silin: $dir"
-    }
-    [void]@(Get-Tree $dir)
-    Remove-Item -LiteralPath $dir -Recurse -Force
 }
 if ($Kit) {
     $Kit = (Get-FullPath $Kit).TrimEnd('\')
@@ -64,43 +65,50 @@ $old = @()
 if (Test-Path -LiteralPath $record) { $old = @((Get-Content -LiteralPath $record -Raw -Encoding UTF8 | ConvertFrom-Json).files) }
 $new = @($package.files | ForEach-Object { $_.path }) + 'package.json'
 
-New-Item -ItemType Directory -Force $staging | Out-Null
-$manifest = "$staging\install-manifest.json"
-@{ version = $package.version; files = $new } | ConvertTo-Json | Set-Content -LiteralPath "$manifest.tmp" -Encoding UTF8
-Move-Item -LiteralPath "$manifest.tmp" -Destination $manifest -Force
-foreach ($rel in $new) {
-    $dest = Resolve-Inside $staging $rel
-    New-Item -ItemType Directory -Force (Split-Path -Parent $dest) | Out-Null
-    Copy-Item -LiteralPath (Join-Path $PSScriptRoot $rel) -Destination $dest -Force
-}
-foreach ($f in $package.files) {
-    if (-not (Test-Hash (Resolve-Inside $staging $f.path) $f.sha256)) { throw "kopya dogrulanamadi, kurulum degismedi: $($f.path)" }
-}
-# Kurulumun koymadigi dosyalar yeni klasore tasinir; ad cakisirsa yedek adiyla.
-if (Test-Path -LiteralPath $target) {
-    foreach ($item in Get-Tree $target) {
-        if ($item.PSIsContainer) { continue }
-        $rel = $item.FullName.Substring($target.Length + 1)
-        if ($old -contains $rel -or $rel -eq 'install-manifest.json') { continue }
-        if ($new -contains $rel) { $rel = "$rel.kullanici-yedek-$(Get-Date -Format 'yyyyMMdd-HHmmss')" }
+try {
+    New-Item -ItemType Directory -Force $staging | Out-Null
+    $manifest = "$staging\install-manifest.json"
+    @{ version = $package.version; files = $new } | ConvertTo-Json | Set-Content -LiteralPath "$manifest.tmp" -Encoding UTF8
+    Move-Item -LiteralPath "$manifest.tmp" -Destination $manifest -Force
+    foreach ($rel in $new) {
         $dest = Resolve-Inside $staging $rel
         New-Item -ItemType Directory -Force (Split-Path -Parent $dest) | Out-Null
-        Copy-Item -LiteralPath $item.FullName -Destination $dest
-        Write-Host "kurulumun koymadigi dosya korundu: $rel"
+        Copy-Item -LiteralPath (Join-Path $PSScriptRoot $rel) -Destination $dest -Force
     }
-}
+    foreach ($f in $package.files) {
+        if (-not (Test-Hash (Resolve-Inside $staging $f.path) $f.sha256)) { throw "kopya dogrulanamadi, kurulum degismedi: $($f.path)" }
+    }
+    # Kurulumun koymadigi dosyalar yeni klasore tasinir; ad cakisirsa yedek adiyla.
+    if (Test-Path -LiteralPath $target) {
+        foreach ($item in Get-Tree $target) {
+            if ($item.PSIsContainer) { continue }
+            $rel = $item.FullName.Substring($target.Length + 1)
+            if ($old -contains $rel -or $rel -eq 'install-manifest.json') { continue }
+            if ($new -contains $rel) { $rel = "$rel.kullanici-yedek-$(Get-Date -Format 'yyyyMMdd-HHmmss')" }
+            $dest = Resolve-Inside $staging $rel
+            New-Item -ItemType Directory -Force (Split-Path -Parent $dest) | Out-Null
+            Copy-Item -LiteralPath $item.FullName -Destination $dest
+            Write-Host "kurulumun koymadigi dosya korundu: $rel"
+        }
+    }
 
-Assert-NotRunning $running
-$hadOld = Test-Path -LiteralPath $target
-if ($hadOld) {
-    try { [IO.Directory]::Move($target, $previous) }
-    catch { throw "program klasoru kullanimda (acik pencere veya klasor olabilir), kurulum degismedi: $target. $_" }
-}
-try {
-    [IO.Directory]::Move($staging, $target)
-} catch {
-    if ($hadOld) { [IO.Directory]::Move($previous, $target) }
-    throw
+    Assert-NotRunning $running
+    $hadOld = Test-Path -LiteralPath $target
+    if ($hadOld) {
+        try { [IO.Directory]::Move($target, $previous) }
+        catch { throw "program klasoru kullanimda (acik pencere veya klasor olabilir), kurulum degismedi: $target. $_" }
+    }
+    try {
+        [IO.Directory]::Move($staging, $target)
+    } catch {
+        if ($hadOld) { [IO.Directory]::Move($previous, $target) }
+        throw
+    }
+} finally {
+    # Basarisiz veya kesilen calistirmada bu calistirmanin hazirlik klasoru kalmaz.
+    if (Test-Path -LiteralPath $staging) {
+        try { Remove-Item -LiteralPath $staging -Recurse -Force } catch { Write-Warning "gecici klasor silinemedi: $staging" }
+    }
 }
 if ($hadOld) {
     try { Remove-Item -LiteralPath $previous -Recurse -Force } catch { Write-Warning "eski surum klasoru silinemedi: $previous" }
