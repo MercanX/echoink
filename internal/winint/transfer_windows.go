@@ -189,10 +189,11 @@ func (w windows) restore(s snapshot) error {
 }
 
 func (windows) paste() error {
-	return sendKeys([]keyInput{
+	_, err := sendKeys([]keyInput{
 		{kind: inputKeyboard, vk: vkControl}, {kind: inputKeyboard, vk: vkV},
 		{kind: inputKeyboard, vk: vkV, flags: keyUp}, {kind: inputKeyboard, vk: vkControl, flags: keyUp},
 	})
+	return err
 }
 
 func (windows) typeText(text string) error {
@@ -201,19 +202,24 @@ func (windows) typeText(text string) error {
 		keys = append(keys, keyInput{kind: inputKeyboard, scan: u, flags: keyUnicode},
 			keyInput{kind: inputKeyboard, scan: u, flags: keyUnicode | keyUp})
 	}
-	return sendKeys(keys)
+	n, err := sendKeys(keys)
+	if err != nil && n > 0 {
+		return fmt.Errorf("%w: %w", ErrPartial, err)
+	}
+	return err
 }
 
-func sendKeys(keys []keyInput) error {
+// sendKeys hata dönerse n, Windows'un yine de kabul ettiği tuş olayı sayısıdır.
+func sendKeys(keys []keyInput) (int, error) {
 	n, _, err := procSendInput.Call(uintptr(len(keys)), uintptr(unsafe.Pointer(&keys[0])), unsafe.Sizeof(keys[0]))
 	if int(n) == len(keys) {
-		return nil
+		return int(n), nil
 	}
 	if n > 0 { // yarım kalan dizide Ctrl basılı kalmasın
 		up := keyInput{kind: inputKeyboard, vk: vkControl, flags: keyUp}
 		procSendInput.Call(1, uintptr(unsafe.Pointer(&up)), unsafe.Sizeof(up))
 	}
-	return winErr("SendInput", err)
+	return int(n), winErr("SendInput", err)
 }
 
 // withClipboard panoyu açıp fn'i çalıştırır. Pano iş parçacığına bağlıdır.

@@ -72,6 +72,7 @@ const (
 	idUILabel
 	idUI
 	idAutoPaste
+	idAutoPasteHint
 	idAutostart
 	idSaveSettings
 	idCheck
@@ -95,7 +96,7 @@ const (
 )
 
 // Pencerenin 96 DPI'daki en küçük iç boyutu.
-const minWidth, minHeight = 600, 440
+const minWidth, minHeight = 600, 462
 
 type rect struct{ x, y, w, h int }
 
@@ -173,7 +174,8 @@ func layout(w, h int) map[int]rect {
 	mic.w = cw - label - 8 // aygıt adları uzundur
 	r[idMic] = mic
 	r[idAutoPaste] = rect{m, top + 228, cw, 24}
-	r[idAutostart] = rect{m, top + 254, cw, 24}
+	r[idAutoPasteHint] = rect{m + 18, top + 252, cw - 18, 20}
+	r[idAutostart] = rect{m, top + 276, cw, 24}
 	r[idSaveSettings] = rect{m, row, 180, 30}
 	r[idCheck] = rect{m + 188, row, 210, 30}
 	r[idResetSettings] = rect{m + 406, row, 170, 30}

@@ -156,8 +156,13 @@ func TestDeliverStopsTypingWhenFocusChanges(t *testing.T) {
 	for i := range long {
 		long[i] = 'a'
 	}
-	if _, err := deliver(context.Background(), &s, home, string(long)); !errors.Is(err, ErrTargetChanged) || len(s.typed) != typeChunk {
+	if _, err := deliver(context.Background(), &s, home, string(long)); !errors.Is(err, ErrTargetChanged) || !errors.Is(err, ErrPartial) || len(s.typed) != typeChunk {
 		t.Errorf("err=%v, yazılan %d", err, len(s.typed))
+	}
+	// Hiç karakter yazılmadıysa sonuç kısmi sayılmaz.
+	s = fakeSystem{target: Target{2, 20, 6}, unsafeClip: true}
+	if _, err := deliver(context.Background(), &s, home, "x"); !errors.Is(err, ErrTargetChanged) || errors.Is(err, ErrPartial) || s.typed != "" {
+		t.Errorf("yazılmadan: err=%v, yazılan %q", err, s.typed)
 	}
 }
 

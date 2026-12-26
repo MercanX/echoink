@@ -29,20 +29,32 @@ Pencere düğmesi ve tepsi menüsüyle yapılan kayıt her zaman yalnız önizle
 
 Seçili mikrofon takılı değilse kayıt anlaşılır hatayla durur; başka mikrofona geçilmez. Dikte ve profil örneği aynı seçimi kullanır (`App.Record`).
 
+Kayıt göstergesi ana pencereden bağımsızdır; pencere küçültülmüşken veya tepsideyken de görünmesi beklenir (ekranda NOT RUN).
+
+### Kilit, uyku ve oturum değişimi
+- Ekran kilidi, uyku, uzak oturumun kopması, kullanıcı değiştirme ve oturum kapatma süren dikteyi ve örnek kaydını iptal eder. Neden: kullanıcı başında değilken mikrofon açık kalmasın.
+- Kaydedilen ses yazıya çevrilmez ve aktarılmaz. Yazıya çevirme sürüyorsa o da iptal edilir. Metin hedefe yazılırken kesilirse tam metin önizlemede kalır.
+- Durma nedeni pencerede yazar ve kullanıcı dönünce görünür.
+- Windows'un oturum bildirimi alınamazsa bir kez uyarı gösterilir ve her kayıtta yeniden denenir; bu durumda kilit kaydı durdurmaz.
+- Gerçek kilit, uyku ve uzak oturumla NOT RUN; testler pencereye taklit ileti verir.
+
 ## Model kurma
 - "Modeller" sayfası modelleri ve kurulu olup olmadıklarını gösterir. İndirme yalnız "İndir ve kur" veya "Yeniden dene" düğmesiyle başlar; internet kullanılacağı düğmenin yanında yazar.
 - Model eksik ya da bozuk olduğu için dikte başlamazsa bu sayfa açılır, indirme başlamaz.
 - Esc ve tepsideki iptal indirmeyi durdurmaz; sayfadaki iptal düğmesi ve uygulamadan çıkış durdurur. Yarım indirme baştan başlar.
-- Model boyutu indirme başlamadan gösterilemez ve eksik ile bozuk model listede ayrılamaz; servis bu bilgiyi ayrı vermiyor.
+- Model listesi eksik ve bozuk modeli ayırır. İndirme boyutu yalnız biliniyorsa yazılır.
+- Chatterbox bu sayfadan kurulmaz; durumu Ayarlar'daki "Motor ve modelleri denetle" raporundadır. Yazılan boyut yalnız modeldir, Python ortamını içermez.
 
 ## Lab
-"Lab" sayfası kayıtlı ölçümlerin salt okunur özetidir, transkript içermez. Ölçülmeyen değer NOT RUN, alınamayan N/A olarak kalır. Ölçüm CLI ile yapılır. Tek bir bozuk kayıt varsa liste yerine hata gösterilir.
+"Lab" sayfası kayıtlı ölçümlerin salt okunur özetidir, transkript içermez. Ölçülmeyen değer NOT RUN, alınamayan N/A olarak kalır. Ölçüm CLI ile yapılır. Bozuk Lab kaydı sağlam kayıtları engellemez; atlandığı listenin üstünde yazar.
 
 ## Hata metinleri
 Kodu bilinen hata ve uyarı arayüz dilinde gösterilir (`code.*`, `notice.*`); kodu bilinmeyende servisin iletisi gösterilir. Servise yeni kod eklenince iki dil dosyasına da metin eklenir.
 
 ## Metin aktarımı
 - Ön plandaki pencere değiştiyse, hedef daha yüksek yetkiliyse veya değiştirici tuşlar bırakılmadıysa yazılmaz; metin önizlemede kalır.
+- **Sınır:** aynı pencere içinde sekme veya alan değişimi her zaman fark edilmez; metin yanlış sekmeye veya alana yazılabilir. Uyarı otomatik yapıştırma ayarının yanında da vardır.
+- Metin tuş girişi olarak yazılırken yarıda kesilirse "kısmen yazıldı" denir ve tam metin önizlemede kalır. Hedefteki yarım metin silinmez.
 - Satır sonları boşluğa çevrilir; Enter gönderilmez ve bunun ayarı yoktur.
 - Pano geri yüklenebiliyorsa Ctrl+V kullanılır ve önceki içerik geri konur. Kullanıcı bu arada kopyalama yaptıysa pano ezilmez.
 - Pano güvenle geri yüklenemeyecekse panoya dokunulmaz, metin tuş girişi olarak yazılır.
@@ -59,7 +71,7 @@ Buralarda Yazdır sayfasındaki "Metni kopyala" düğmesi kullanılır.
 - Örnek, WAV dosyası seçilerek veya "Örnek kaydet" düğmesiyle uygulamada kaydedilerek verilir. Mikrofon yalnız bu düğmeyle açılır; aynı düğme ("Kaydı bitir") kaydı bitirir, Esc iptal eder. Örnek kaydı ile dikte aynı anda çalışmaz.
 - Kayıt 16 kHz monodur (servisin bugünkü kaydı); klonlama kalitesine etkisi bilinmiyor.
 - İzin beyanı işaretlenmeden profil eklenmez. Örnek veya arayüz dili değişince ve profil eklenince işaret kalkar. Beyan arayüz dilinde gösterilir ve profile aynı dilde yazılır.
-- Kaydedilen örnek veri klasöründe `temp\desktop-sample.wav` olarak durur; profil eklenince, başka örnek seçilince ve çıkışta silinir. Uygulama yarıda kesildiyse sonraki açılışta silinir.
+- Kaydedilen örnek veri klasöründe `temp\desktop-sample.wav` olarak durur; profil eklenince, başka örnek seçilince ve çıkışta silinir. Yeni kayıt önce `temp\desktop-sample-new.wav` dosyasına yazılır ve ancak başarılı olunca eskisinin yerine geçer; iptal, hata veya kısa kayıt eski örneği silmez. Uygulama yarıda kesildiyse ikisi de sonraki açılışta, tek örnek denetiminden sonra silinir.
 
 ## Kelime listesi
 "Kelimeler" sayfası CLI ile ortak `config\words.txt` dosyasını düzenler. ASCII dışı harf (ç, ğ, ı, ö, ş, ü gibi) içeren kelimeler kaydedilir ama motora verilmez; 600 karakter sınırına sığmayanlar da verilmez. Kaydettikten sonra ikisinin sayısı gösterilir. Kaydetmek dosyadaki `#` açıklama satırlarını siler. Dosya okunamazsa (ör. UTF-8 değilse) üstüne yazılmasın diye kaydetme kapalı kalır.
@@ -72,7 +84,7 @@ Dil, STT modeli, mikrofon, iş parçacığı sayısı, ses aygıtı ve varsayıl
 Açılışta başlatma yalnız kullanıcı seçerse `HKCU\...\Run` altına "Echoink" değeri yazar. Değer o anki exe yolunu tutar; exe taşınırsa ayar kapatılıp yeniden açılmalıdır.
 
 ## Kapanış
-Pencereyi kapatmak uygulamayı tepside bırakır. Tepsiden çıkış süren kayıt, model indirme ve ses üretimi dahil bütün işleri iptal eder, `App.Close` ile uygulamanın başlattığı motorları kapatır ve bunlar bitince sonlanır. Windows oturumu kapanırken en çok 4 saniye beklenir.
+Pencereyi kapatmak uygulamayı tepside bırakır. Tepsiden çıkış süren kayıt, model indirme ve ses üretimi dahil bütün işleri iptal eder, `App.Close` ile uygulamanın başlattığı motorları kapatır ve bunlar bitince sonlanır. Tepsiden çıkışta ve Windows oturumu kapanırken en çok 4 saniye beklenir (geçici seçim, ölçüme dayanmaz); takılan iş uygulamayı açık tutmaz. Süre dolarsa motor süreçlerini Windows Job Object kapatır, ama panonun geri yüklenmesi yarım kalabilir.
 
 ## Eksikler
 - Seed ve diğer ses üretim parametreleri ekranda yoktur; seed CLI'dadır (`tts --seed`).

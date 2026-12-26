@@ -18,7 +18,11 @@ import (
 // maxRecording unutulan kaydı bitirir; o ana kadarki ses yazıya çevrilir. Geçici seçim.
 const maxRecording = 5 * time.Minute
 
-var errTooShort = errors.New("kayıt başlamadan bitirildi")
+var (
+	errTooShort = errors.New("kayıt başlamadan bitirildi")
+	// errInterrupted ekran kilidi, uyku veya oturum değişimidir; kayıt atılır.
+	errInterrupted = errors.New("kullanıcı ekran başından ayrıldı")
+)
 
 type state int
 
@@ -57,7 +61,7 @@ type dictation struct {
 	stopping bool
 	closed   bool
 	stopCh   chan struct{}
-	cancelFn context.CancelFunc
+	cancelFn context.CancelCauseFunc
 	wg       sync.WaitGroup
 }
 
@@ -69,14 +73,23 @@ func (d *dictation) start(target *winint.Target, translate bool) bool {
 	if d.closed || d.state != idle {
 		return false
 	}
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancelCause(context.Background())
 	d.state, d.stopping, d.stopCh, d.cancelFn = preparing, false, make(chan struct{}), cancel
 	d.wg.Add(1)
 	go func() {
 		defer d.wg.Done()
-		defer cancel()
+		defer cancel(nil)
 		ev := d.run(ctx, d.stopCh, target, translate)
 		d.set(idle)
+		if errors.Is(context.Cause(ctx), errInterrupted) {
+			switch {
+			case ev.Sent: // metin kilitten önce gitti
+			case errors.Is(ev.SendErr, winint.ErrPartial):
+				ev.SendErr = errors.Join(errInterrupted, ev.SendErr)
+			default:
+				ev = event{Err: errInterrupted}
+			}
+		}
 		d.notify(ev)
 	}()
 	return true
@@ -111,6 +124,9 @@ func (d *dictation) run(ctx context.Context, stop <-chan struct{}, target *winin
 	if err != nil {
 		return event{Err: err}
 	}
+	if ctx.Err() != nil { // kayıt biterken iptal edildi: ses yazıya çevrilmez
+		return event{Err: core.ContextError(ctx)}
+	}
 	d.enter(transcribing)
 	res, err := d.stt.Transcribe(ctx, app.STTRequest{Audio: clip, Translate: translate})
 	if err != nil {
@@ -135,11 +151,16 @@ func (d *dictation) stop() {
 }
 
 // cancel süren işi sonuçsuz bitirir.
-func (d *dictation) cancel() {
+func (d *dictation) cancel() { d.cancelWith(nil) }
+
+// interrupt cancel gibidir; sonuç errInterrupted taşır.
+func (d *dictation) interrupt() { d.cancelWith(errInterrupted) }
+
+func (d *dictation) cancelWith(cause error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.state != idle {
-		d.cancelFn()
+		d.cancelFn(cause)
 	}
 }
 
@@ -149,13 +170,18 @@ func (d *dictation) current() state {
 	return d.state
 }
 
-// close süren işi iptal eder, mikrofonun kapanmasını ve panonun geri
-// yüklenmesini bekler.
-func (d *dictation) close() {
+// abort süren işi iptal eder ve yenisini engeller; beklemez.
+func (d *dictation) abort() {
 	d.mu.Lock()
 	d.closed = true
 	d.mu.Unlock()
 	d.cancel()
+}
+
+// close süren işi iptal eder, mikrofonun kapanmasını ve panonun geri
+// yüklenmesini bekler.
+func (d *dictation) close() {
+	d.abort()
 	d.wg.Wait()
 }
 
@@ -163,7 +189,7 @@ func (d *dictation) close() {
 type tasks struct {
 	mu      sync.Mutex
 	closed  bool
-	running map[string]context.CancelFunc
+	running map[string]context.CancelCauseFunc
 	wg      sync.WaitGroup
 }
 
@@ -175,15 +201,15 @@ func (t *tasks) start(name string, fn func(context.Context) func(), done func(fu
 		return false
 	}
 	if t.running == nil {
-		t.running = map[string]context.CancelFunc{}
+		t.running = map[string]context.CancelCauseFunc{}
 	}
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancelCause(context.Background())
 	t.running[name] = cancel
 	t.wg.Add(1)
 	go func() {
 		defer t.wg.Done()
 		result := fn(ctx)
-		cancel()
+		cancel(nil)
 		t.mu.Lock()
 		delete(t.running, name)
 		t.mu.Unlock()
@@ -198,20 +224,28 @@ func (t *tasks) active(name string) bool {
 	return t.running[name] != nil
 }
 
-func (t *tasks) cancel(name string) {
+func (t *tasks) cancel(name string) { t.stop(name, nil) }
+
+// stop işi nedeniyle birlikte iptal eder; iş nedeni context.Cause ile okur.
+func (t *tasks) stop(name string, cause error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if c := t.running[name]; c != nil {
-		c()
+		c(cause)
+	}
+}
+
+// abort işleri iptal eder ve yenisini engeller; beklemez.
+func (t *tasks) abort() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.closed = true
+	for _, c := range t.running {
+		c(nil)
 	}
 }
 
 func (t *tasks) close() {
-	t.mu.Lock()
-	t.closed = true
-	for _, c := range t.running {
-		c()
-	}
-	t.mu.Unlock()
+	t.abort()
 	t.wg.Wait()
 }

@@ -305,7 +305,8 @@ func TestLabPage(t *testing.T) {
 	if err := os.WriteFile(files[0], []byte("{"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if got := show(); got == u.t("lab.empty") || strings.Contains(got, "yeni-model") || got == "" {
-		t.Errorf("bozuk kayıt gizlendi: %q", got)
+	got = show()
+	if !strings.Contains(got, u.t("notice.lab_records_skipped")) || !strings.Contains(got, "yeni-model") || strings.Contains(got, "eski-model") {
+		t.Errorf("bozuk kayıt bildirilmedi veya sağlam kayıt gizlendi: %q", got)
 	}
 }

@@ -34,9 +34,10 @@ type pages struct {
 	lastInstalled       string
 	failed              string // son denemesi bitmeyen model
 
-	lab       []lab.Summary
-	labErr    error
-	labLoaded bool
+	lab        []lab.Summary
+	labNotices []core.Notice // okunamayan kayıtlar
+	labErr     error
+	labLoaded  bool
 }
 
 // openPage sayfayı kullanıcı seçtiğinde gösterir ve değişmiş olabilecek veriyi okur.
@@ -111,10 +112,7 @@ func (u *ui) fillCatalog() {
 		want = u.settings.STTModel
 	}
 	for i, m := range u.catalog {
-		text := m.Name + " – " + u.t("models.missing")
-		if m.Ready {
-			text = m.Name + " – " + u.t("models.ready")
-		}
+		text := m.Name + " – " + u.modelState(m)
 		if m.Name == u.settings.STTModel {
 			text += " " + u.t("models.selected")
 		}
@@ -124,6 +122,28 @@ func (u *ui) fillCatalog() {
 		}
 	}
 	u.showModel()
+}
+
+// modelState eksik, bozuk ve başka nedenle doğrulanamayan modeli ayırır.
+// Chatterbox'ta boyut yalnız model dosyalarınındır.
+func (u *ui) modelState(m app.ModelStatus) string {
+	if m.Ready {
+		return u.t("models.ready")
+	}
+	state := u.t("models.unverified")
+	switch m.Code {
+	case core.CodeModelMissing:
+		state = u.t("models.missing")
+	case core.CodeModelCorrupt:
+		state = u.t("models.corrupt")
+	}
+	if m.Engine == "chatterbox" {
+		state = u.t("models.speech", state)
+		if m.DownloadBytes > 0 { // 0 bilinmiyor demektir
+			state += " " + u.t("models.speech_size", float64(m.DownloadBytes)/1e9)
+		}
+	}
+	return state
 }
 
 // showModel seçili modelin açıklamasını, düğmeleri ve kurulumun durumunu gösterir.
@@ -138,7 +158,7 @@ func (u *ui) showModel() {
 			info = u.t("models.ready_info", m.Name)
 			break
 		}
-		info, can = u.t("models.missing_info", m.Name), u.installing == ""
+		info, can = m.Name+": "+u.modelState(m)+".\n\n"+u.t("models.install_info"), u.installing == ""
 		if m.Name == u.failed {
 			label = u.t("models.retry")
 		}
@@ -172,10 +192,11 @@ func (u *ui) showModel() {
 	setText(u.ctl[idInstallState], text)
 }
 
-func (u *ui) setReady(name string, ready bool) {
+// setState code boşsa modeli kurulu, değilse o nedenle hazır değil gösterir.
+func (u *ui) setState(name, code string) {
 	for i := range u.catalog {
 		if u.catalog[i].Name == name {
-			u.catalog[i].Ready = ready
+			u.catalog[i].Ready, u.catalog[i].Code = code == "", code
 		}
 	}
 	u.fillCatalog()
@@ -217,7 +238,7 @@ func (u *ui) installModel() {
 				}
 				u.installed[name] = true
 			}
-			u.setReady(name, true)
+			u.setState(name, "")
 			u.notice(u.t("models.done", name))
 		}
 	})
@@ -231,11 +252,12 @@ func (u *ui) installModel() {
 
 // offerModel eksik veya bozuk modelde kurma sayfasını hazırlar; indirmez.
 func (u *ui) offerModel(err error) {
-	if code := core.CodeOf(err); code != core.CodeModelMissing && code != core.CodeModelCorrupt {
+	code := core.CodeOf(err)
+	if code != core.CodeModelMissing && code != core.CodeModelCorrupt {
 		return
 	}
 	u.modelSel = u.settings.STTModel
-	u.setReady(u.modelSel, false)
+	u.setState(u.modelSel, code)
 	u.showPage(pageModels)
 }
 
@@ -243,9 +265,9 @@ func (u *ui) offerModel(err error) {
 
 func (u *ui) loadLab() {
 	u.tasks.start("lab", func(context.Context) func() {
-		list, err := u.app.LabResults()
+		list, notices, err := u.app.LabResultsNotices()
 		return func() {
-			u.lab, u.labErr, u.labLoaded = list, err, true
+			u.lab, u.labNotices, u.labErr, u.labLoaded = list, notices, err, true
 			u.showLab()
 		}
 	}, u.post)
@@ -265,6 +287,9 @@ func (u *ui) showLab() {
 			items = append(items, u.labItem(u.lab[i]))
 		}
 		text = strings.Join(items, "\n\n")
+	}
+	if len(u.labNotices) > 0 { // uyarı uzun listenin altında kaybolmasın
+		text = strings.TrimSpace(u.withNotices("", u.labNotices) + "\n\n" + text)
 	}
 	setText(u.ctl[idLab], text)
 }

@@ -236,6 +236,7 @@ func TestLocales(t *testing.T) {
 		"code." + core.CodeDownloadFailed, "code." + core.CodeChecksumMismatch, "code." + core.CodeDiskFull,
 		"code." + core.CodeClipboardFailed, "code." + core.CodeThreadsInvalid,
 		"notice.cpu_slow", "notice.voice_setting_not_updated", "notice.words_unsupported", "notice.words_overflow",
+		"notice.lab_records_skipped",
 	} {
 		if tr[k] == "" {
 			t.Errorf("kodun metni yok: %s", k)

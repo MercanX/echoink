@@ -7,7 +7,7 @@ Uygulama gerçek motor, mikrofon ve kısayolla henüz denenmedi. Sonuçlar [ECH-
 3. Yazdır sayfasında "Kaydı başlat" düğmesiyle kısa bir cümle söyleyip kaydı bitirin; metin önizlemeye gelmeli.
 4. Ctrl+Alt+Space tuşlarını basılı tutarak konuşun, bırakın; hemen yeniden basın. İkinci kayıt siz bırakana kadar sürmeli.
 5. Ayarlar'da otomatik yapıştırmayı açıp kaydedin, boş bir Not Defteri penceresinde kısayolla dikte edin. Metin yazılmalı, Enter gönderilmemeli, eski pano içeriği geri gelmeli.
-6. Dikte sürerken başka pencereye geçin: metin yazılmamalı, önizlemede kalmalı.
+6. Dikte sürerken başka pencereye geçin: metin yazılmamalı, önizlemede kalmalı. Aynı pencerede sekme veya alan değiştirmeyin: bu her zaman fark edilmez, metin yanlış yere yazılabilir.
 7. Kelimeler sayfasına bir İngilizce terim ve bir Türkçe harfli kelime yazıp kaydedin; ikincinin motora verilmeyeceği söylenmeli.
 8. Seslendir sayfasında kısa bir metni seslendirip çalın.
 9. Ses profilleri → "Örnek kaydet": kendi sesinizle 15–20 saniye konuşup bitirin. İzin beyanını işaretlemeden eklemeyi deneyin (reddedilmeli), sonra işaretleyip ekleyin ve bu sesle seslendirin.
@@ -16,7 +16,8 @@ Uygulama gerçek motor, mikrofon ve kısayolla henüz denenmedi. Sonuçlar [ECH-
 12. Modeller sayfasında kurulu olmayan bir model varsa seçin. İndirme siz "İndir ve kur" düğmesine basmadan başlamamalı; iptal edip yeniden deneyin. Bu adım internet kullanır.
 13. Lab sayfasını açın: kayıtlı ölçümler yeniden eskiye görünmeli.
 14. Ses profilleri'nde izin beyanını işaretleyin, Ayarlar'dan arayüz dilini değiştirip kaydedin: beyan yeni dilde görünmeli, işaret kalkmalı.
-15. Tepsi simgesinden çıkın; Görev Yöneticisi'nde `whisper-cli` veya Echoink'in başlattığı `python` kalmamalı.
+15. Kayıt sürerken Win+L ile ekranı kilitleyip açın: kayıt durmuş olmalı, metin çıkmamalı, neden durduğu pencerede yazmalı. Aynısını örnek kaydında deneyin. Ana pencereyi küçültüp kısayolla kayıt yapın: ekranın altındaki gösterge görünmeli.
+16. Tepsi simgesinden çıkın; Görev Yöneticisi'nde `whisper-cli` veya Echoink'in başlattığı `python` kalmamalı.
 
 ## Biten ve doğrulananlar
 - ECH-001 bitti: `doctor` iki motoru ve dokuz STT modelini "ok" gösteriyor. Komutlar: [CLI](architecture/cli.md).
@@ -30,9 +31,9 @@ Uygulama gerçek motor, mikrofon ve kısayolla henüz denenmedi. Sonuçlar [ECH-
 - [ECH-002](tasks/todo/ech-002-whisper-stt.md): Türkçe kayıtlarla transkripsiyon ve WER/CER, mikrofon denemesi.
 - [ECH-003](tasks/todo/ech-003-chatterbox-tts.md): izinli sesle profil (kayıt ve onay gelince), dinleme değerlendirmesi, CPU çökmesinin kök nedeni (worker günlüğünü okuma izni gerekiyor).
 - [ECH-006](tasks/todo/ech-006-cli-ve-ses-profilleri.md): açık uygulamaya iletme (IPC) proje sahibinin onayını bekliyor. Yeni servis işlevleri masaüstü ekranına bağlandı; seed yalnız CLI'da. Türkçe harfli kelime ipuçları hâlâ atlanıyor.
-- [ECH-007](tasks/todo/ech-007-kurulum-ve-lisans.md): paketleme betikleri çalıştırılmadı; [geçici seçim](project-decisions.md) onay bekliyor.
+- [ECH-007](tasks/todo/ech-007-kurulum-ve-lisans.md): ECH-007 betikleri düzeltildi, hiçbiri çalıştırılmadı. Sıradaki: proje sahibinin [packaging/README.md](../packaging/README.md) deneme planı. [Geçici seçim](project-decisions.md) onay bekliyor.
 - NOT RUN: izinli sesle klonlama, TTS dinleme değerlendirmesi, Türkçe doğruluk (WER/CER), kelime listesinin etkisi, gerçek mikrofon, hoparlörden çalma, konsolda Ctrl+C, Go üzerinden CPU üretimi, CPU'da sayı/tarih ve teknik metin, ikinci makinede kurulum, `gofmt -l cmd internal`, `go test -race` (cgo kapalı).
-- NOT RUN (masaüstü): gerçek kısayol, mikrofon, pano, metin aktarımı, tepsi, açılışta başlatma, ekran ölçekleme, iki dilde görünüm, çıkışta motor süreçlerinin kapanması.
+- NOT RUN (masaüstü): gerçek kısayol, mikrofon, pano, metin aktarımı, tepsi, açılışta başlatma, ekran ölçekleme, iki dilde görünüm, çıkışta motor süreçlerinin kapanması, ekran kilidi, uyku ve oturum değişiminde kaydın durması, pencere küçükken kayıt göstergesi.
 - NOT RUN (yeni servis işlevleri): seçili gerçek mikrofondan kayıt (listeleme testte gerçek Windows çağrısıyla çalıştı), internetten model indirme, gerçek pano, gerçek motorla çeviri ve seed.
 - `internal/voice` testleri önceki oturumda Windows'un virüs uyarısıyla engellenmişti; son değişiklikten sonra engelsiz çalıştı ve geçti. Uyarının nedeni bilinmiyor, yeniden çıkabilir.
 - Taşınacak görev dosyaları (çalışanın taşıma yetkisi yoktu): `todo/ech-001-…` → `done/202612260112-ech-001-cekirdek-ve-lab-iskeleti.md`; `ech-002`, `ech-003`, `ech-005`, `ech-006` → `doing/`. Sonra [görev tablosundaki](tasks/README.md) bağlantılar düzeltilir.
@@ -57,5 +58,5 @@ Uygulama gerçek motor, mikrofon ve kısayolla henüz denenmedi. Sonuçlar [ECH-
 - CPU hızının kabul edilip edilmeyeceğine karar vermek.
 - Gerçek Türkçe WAV kayıtları ve doğru metinleri (UTF-8); mikrofon denemesi.
 
-## Commit edilmemiş değişiklikler
-Son commit `14843e5`. Masaüstü ve belge değişiklikleri, `packaging/`, `docs/licenses.md` commit edilmedi. `go.mod` ile `internal/audio`, `internal/core`, `internal/diag`, `internal/lab` ve `internal/stt` içindeki bazı dosyalar da depoda yok; bu yüzden depodaki son commit tek başına derlenmez. Tam liste: `git status`.
+## Commit durumu
+Commit'leri ihsaHub atıyor. `go.mod` ve bazı eski Go dosyaları depoda olmayabilir; bunlar eksikse depo tek başına derlenmez. Proje sahibi `git status` ile bakıp eksikleri ekleyecek.

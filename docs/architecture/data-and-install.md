@@ -11,7 +11,7 @@ Kurulum kuralları (betiklerde yazılı, denenmedi):
 - Kurulumun koymadığı farklı motor veya model dosyası üzerine yazılmadan yedeklenir.
 - Kitteki her dosya `SHA256SUMS.txt` içinde olmalıdır. Liste imzasızdır: bozulmayı yakalar, kasıtlı değiştirmeyi yakalamaz.
 
-Ayarlar settings.lock ile sırayla yazılır. settings reset eski dosyayı config\settings-<kimlik>.bak olarak saklar. Açılışta 24 saatten eski temp\stt-* ve 1 saatten eski voices\.tmp-* kalıntıları silinir.
+Ayarlar settings.lock ile sırayla yazılır. settings reset eski dosyayı config\settings-<kimlik>.bak olarak saklar. Açılışta çökmeden kalan geçici klasörler silinir; ayrıntı [güvenlik belgesindedir](security.md).
 
 ## Yerel dizinler — taslak
 

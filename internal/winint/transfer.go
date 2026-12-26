@@ -3,6 +3,7 @@ package winint
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 	"unicode"
@@ -13,6 +14,8 @@ var (
 	ErrElevated      = errors.New("hedef pencere daha yüksek yetkiyle çalışıyor")
 	ErrKeysHeld      = errors.New("değiştirici tuşlar bırakılmadı")
 	ErrNothingToSend = errors.New("aktarılacak metin yok")
+	// ErrPartial nedeniyle birlikte döner: metnin başı hedefe yazıldı, kalanı yazılmadı.
+	ErrPartial = errors.New("metnin yalnız bir kısmı yazıldı")
 )
 
 const (
@@ -111,18 +114,23 @@ func deliver(ctx context.Context, sys system, t Target, text string) (restored b
 	return sys.restore(old) == nil, err
 }
 
-// typeAll metni panoya dokunmadan karakter olarak gönderir.
+// typeAll metni panoya dokunmadan karakter olarak gönderir. Bir kısmı yazıldıktan
+// sonra durursa hata ErrPartial'ı da taşır.
 func typeAll(sys system, check func() error, text string) error {
-	runes := []rune(text)
+	runes, sent := []rune(text), false
 	for len(runes) > 0 {
-		if err := check(); err != nil {
-			return err
-		}
 		n := min(typeChunk, len(runes))
-		if err := sys.typeText(string(runes[:n])); err != nil {
+		err := check()
+		if err == nil {
+			err = sys.typeText(string(runes[:n]))
+		}
+		if err != nil {
+			if sent && !errors.Is(err, ErrPartial) {
+				err = fmt.Errorf("%w: %w", ErrPartial, err)
+			}
 			return err
 		}
-		runes = runes[n:]
+		runes, sent = runes[n:], true
 		sys.sleep(typePause)
 	}
 	return nil

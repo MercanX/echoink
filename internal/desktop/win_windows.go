@@ -14,6 +14,7 @@ var (
 	comctl32 = syscall.NewLazyDLL("comctl32.dll")
 	comdlg32 = syscall.NewLazyDLL("comdlg32.dll")
 	ole32    = syscall.NewLazyDLL("ole32.dll")
+	wtsapi32 = syscall.NewLazyDLL("wtsapi32.dll")
 
 	procRegisterClassEx       = user32.NewProc("RegisterClassExW")
 	procCreateWindowEx        = user32.NewProc("CreateWindowExW")
@@ -58,6 +59,9 @@ var (
 	procGetOpenFileName       = comdlg32.NewProc("GetOpenFileNameW")
 	procGetSaveFileName       = comdlg32.NewProc("GetSaveFileNameW")
 	procCoInitializeEx        = ole32.NewProc("CoInitializeEx")
+	procIsIconic              = user32.NewProc("IsIconic")
+	procWTSRegister           = wtsapi32.NewProc("WTSRegisterSessionNotification")
+	procWTSUnregister         = wtsapi32.NewProc("WTSUnRegisterSessionNotification")
 )
 
 const (
@@ -79,6 +83,15 @@ const (
 	wmApp           = 0x8000
 	wmRun           = wmApp + 1 // başka goroutine'in arayüz işi
 	wmTray          = wmApp + 2
+
+	wmPowerBroadcast = 0x0218
+	wmSessionChange  = 0x02B1 // WM_WTSSESSION_CHANGE
+	pbtSuspend       = 4
+
+	wtsConsoleDisconnect = 2 // kullanıcı değiştirme
+	wtsRemoteDisconnect  = 4
+	wtsSessionLogoff     = 6
+	wtsSessionLock       = 7
 
 	wmLButtonUp = 0x0202
 	wmRButtonUp = 0x0205
@@ -194,6 +207,17 @@ func showWindow(h uintptr, on bool) {
 		cmd = 8 // SW_SHOWNA: etkin pencereyi değiştirmez
 	}
 	procShowWindow.Call(h, cmd)
+}
+
+// registerSession pencereye kendi oturumunun kilit ve kopma iletilerini getirir.
+func registerSession(hwnd uintptr) error {
+	if err := procWTSRegister.Find(); err != nil {
+		return err
+	}
+	if r, _, err := procWTSRegister.Call(hwnd, 0 /* NOTIFY_FOR_THIS_SESSION */); r == 0 {
+		return err
+	}
+	return nil
 }
 
 func messageBox(owner uintptr, title, text string, flags uintptr) uintptr {

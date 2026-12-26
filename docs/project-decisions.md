@@ -84,6 +84,7 @@ Biçim: tarih, karar, gerekçe, onaylayan. Yeni kararlar sona eklenir.
 
 ## 2026-12-26 — Paketleme geçici seçimi (ECH-007)
 - Karar (geçici): ZIP klasörü ve PowerShell 5.1 betikleri. Program `%LOCALAPPDATA%\Programs\Echoink`, veri `%LOCALAPPDATA%\Echoink` altında; çevrimdışı kit ayrı klasör; uv 0.11.8 pakete konur.
+- Ek (geçici): Kurulum ve güncelleme yan klasörde hazırlanıp ad değiştirerek yapılır; Chatterbox çalıştırıcısı `echoink-pin.txt` ile sürümlenir, işaretsiz kurulum `-ReplaceManual` olmadan değiştirilmez. Yeni bağımlılık yok. Lisans satırları kapanana kadar paket ve kit yalnız kendi bilgisayarında kullanılır.
 - Doğrulama: betikler çalıştırılmadı (NOT RUN).
 - Onaylayan: proje sahibi onayı yok
 
@@ -93,7 +94,7 @@ Biçim: tarih, karar, gerekçe, onaylayan. Yeni kararlar sona eklenir.
   - İzin beyanı TR/EN; profilde kullanıcının gördüğü metin saklanır.
   - Kesilen model indirmesi baştan başlar; 60 saniye veri gelmezse kesilmiş sayılır.
   - Çıkarılmış mikrofon ayarda kalır; kayıt hata verir, öbür ayarlar değiştirilebilir.
-  - Bozuk Lab kaydı atlanmaz, liste hata verir.
+  - Bozuk Lab kaydı `LabResults` işlevinde hata verir. Sonradan eklenen `LabResultsNotices` sağlam kayıtları listeler ve atlananı uyarıyla bildirir; masaüstü bunu kullanır.
 - Gerekçe: Sessiz geçiş ve gizlenen hata olmaması; var olan imzaların korunması.
 - Yeni bağımlılık: yok.
 - Onaylayan: geliştirici (teknik); proje sahibi onayı yok

@@ -28,6 +28,7 @@ const (
 	holdTimer    = 1
 	holdPeriod   = 30 // ms
 	closeTimeout = 4 * time.Second
+	suspendWait  = time.Second // Windows uyku iletisine yaklaşık iki saniye tanır
 	spokenLayout = "20060102-150405"
 )
 
@@ -127,6 +128,7 @@ var controls = []control{
 	{idUILabel, pageSettings, "STATIC", "settings.ui", 0},
 	{idUI, pageSettings, "COMBOBOX", "", combo},
 	{idAutoPaste, pageSettings, "BUTTON", "settings.autopaste", checkbox},
+	{idAutoPasteHint, pageSettings, "STATIC", "settings.autopaste_hint", 0},
 	{idAutostart, pageSettings, "BUTTON", "settings.autostart", checkbox},
 	{idSaveSettings, pageSettings, "BUTTON", "settings.save", button},
 	{idCheck, pageSettings, "BUTTON", "settings.check", button},
@@ -163,6 +165,10 @@ type ui struct {
 	hotkey              winint.Hotkey
 	hotkeyOK, holding   bool
 	quitting            bool
+	closeWait           time.Duration
+	// registerSession yalnız gerçek pencerede doludur; testler oturumu izlemez.
+	registerSession          func(hwnd uintptr) error
+	sessionOK, sessionWarned bool
 	msgShow, msgTaskbar uint32
 
 	dict  dictation
@@ -217,6 +223,8 @@ func Run(trayOnly bool) error {
 	if !trayOnly || !u.trayOK {
 		u.open()
 	}
+	u.registerSession = registerSession
+	u.watchSession()
 	u.loop()
 	return nil
 }
@@ -228,7 +236,7 @@ func registerMessage(name string) uint32 {
 
 // newUI gizli pencereyi ve denetimleri kurar; tepsiye, kısayola ve mikrofona dokunmaz.
 func newUI(a *app.App) (*ui, error) {
-	u := &ui{app: a, ctl: map[int]uintptr{}, dpi: 96, pages: pages{microphones: a.Microphones, install: a.InstallModel}}
+	u := &ui{app: a, ctl: map[int]uintptr{}, dpi: 96, closeWait: closeTimeout, pages: pages{microphones: a.Microphones, install: a.InstallModel}}
 	var prefsErr error
 	u.prefs, prefsErr = loadPrefs(a.Home())
 	var err error
@@ -276,8 +284,9 @@ func newUI(a *app.App) (*ui, error) {
 	}
 	setText(u.ctl[idWordsPath], a.WordsFile())
 	u.enable(idWordsSave, false) // okunamayan liste ezilmesin; loadWords açar
-	// Kayıt göstergesi: pencere gizliyken de görünür, odağı almaz.
-	if u.overlay, err = createWindow(exNoActivate, "STATIC", "", wsPopup|wsBorder|0x201, 0, 0, 10, 10, u.hwnd, 0); err != nil {
+	// Kayıt göstergesi odağı almaz. Sahibi yoktur: Windows sahipli pencereyi
+	// sahibi küçültülünce gizler, mikrofon açıkken gösterge hep görünmelidir.
+	if u.overlay, err = createWindow(exNoActivate, "STATIC", "", wsPopup|wsBorder|0x201, 0, 0, 10, 10, 0, 0); err != nil {
 		return nil, fmt.Errorf("kayıt göstergesi: %w", err)
 	}
 	if d, _, _ := procGetDpiForWindow.Call(u.hwnd); d != 0 {
@@ -430,15 +439,25 @@ func (u *ui) handle(hwnd uintptr, msg uint32, wp, lp uintptr) (uintptr, bool) {
 		}
 	case wmEndSession:
 		if wp != 0 { // oturum kapanıyor: motorlar geride kalmasın
-			done := make(chan struct{})
-			go func() { u.shutdown(); close(done) }()
-			select {
-			case <-done:
-			case <-time.After(closeTimeout):
-			}
+			u.shutdownWithin(u.closeWait)
 			u.tray.Remove()
 		}
+	case wmPowerBroadcast:
+		if wp == pbtSuspend {
+			u.interrupt(suspendWait) // ileti dönünce bilgisayar uyuyabilir
+		}
+		return 1, true
+	case wmSessionChange:
+		switch wp {
+		case wtsConsoleDisconnect, wtsRemoteDisconnect, wtsSessionLogoff, wtsSessionLock:
+			u.interrupt(0)
+		}
 	case wmDestroy:
+		if u.sessionOK {
+			procWTSUnregister.Call(u.hwnd)
+			u.sessionOK = false
+		}
+		procDestroyWindow.Call(u.overlay) // sahibi olmadığından kendiliğinden kapanmaz
 		procPostQuitMessage.Call(0)
 	default:
 		switch {
@@ -525,6 +544,7 @@ func (u *ui) command(id, code int) {
 
 // startDictation profil örneği kaydedilirken mikrofonu ikinci kez açmaz.
 func (u *ui) startDictation(target *winint.Target) bool {
+	u.watchSession()
 	if u.stopSample != nil || !u.dict.start(target, u.checked(idTranslate)) {
 		u.status(u.t("status.busy"))
 		return false
@@ -577,6 +597,46 @@ func (u *ui) cancelAll() {
 	u.tasks.cancel("sample")
 }
 
+// interrupt kullanıcı ekran başından ayrılınca (kilit, uyku, oturum değişimi)
+// mikrofonu kapatır ve kaydı atar. Süren iş yoksa bir şey yapmaz. wait
+// mikrofonun kapanması için beklenecek en uzun süredir.
+func (u *ui) interrupt(wait time.Duration) {
+	if u.dict.current() == idle && u.stopSample == nil {
+		return
+	}
+	u.dict.interrupt()
+	u.tasks.stop("sample", errInterrupted)
+	u.endHold()
+	for end := time.Now().Add(wait); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+		if u.dict.current() == idle && !u.tasks.active("sample") {
+			return
+		}
+	}
+}
+
+// showInterrupted kaydın neden durduğunu dönen kullanıcıya gösterir. Tepsi
+// bildirimi kilitliyken kaçabileceği için pencere de açılır.
+func (u *ui) showInterrupted() {
+	u.notice(u.t("status.interrupted"))
+	u.reveal()
+}
+
+// watchSession kilit ve oturum bildirimini ister. Windows açılışında oturum
+// hizmeti hazır olmayabilir; bu yüzden her kayıttan önce yeniden denenir.
+func (u *ui) watchSession() {
+	if u.sessionOK || u.registerSession == nil {
+		return
+	}
+	if err := u.registerSession(u.hwnd); err != nil {
+		if !u.sessionWarned {
+			u.sessionWarned = true
+			u.notice(u.t("status.no_lock_watch"))
+		}
+		return
+	}
+	u.sessionOK = true
+}
+
 // showState o anki kaydı düğmelerde, tepside ve göstergede birlikte gösterir.
 func (u *ui) showState() {
 	s, sampling := u.dict.current(), u.stopSample != nil
@@ -626,6 +686,9 @@ func (u *ui) onDictation(ev event) {
 	}
 	defer u.showState() // sonucun iletisi bu arada başlayan kaydı gizlemesin
 	switch {
+	case errors.Is(ev.Err, errInterrupted):
+		u.showInterrupted()
+		return
 	case errors.Is(ev.Err, errTooShort):
 		u.notice(u.t("status.short"))
 		return
@@ -637,6 +700,8 @@ func (u *ui) onDictation(ev event) {
 	setText(u.ctl[idPreview], ev.Text)
 	msg := u.t("status.preview")
 	switch {
+	case errors.Is(ev.SendErr, winint.ErrPartial):
+		msg = u.t("status.partial", u.why(ev.SendErr))
 	case ev.SendErr != nil:
 		msg = u.t("status.kept", u.why(ev.SendErr))
 	case ev.Sent && ev.ClipLost:
@@ -647,8 +712,7 @@ func (u *ui) onDictation(ev event) {
 	u.status(u.withNotices(msg, ev.Notices))
 	if !ev.Sent { // metin önizlemede: pencereyi odağı almadan göster
 		u.showPage(pageDictate)
-		showWindow(u.hwnd, true)
-		procSetWindowPos.Call(u.hwnd, 0, 0, 0, 0, 0, swpNoMoveSize|swpNoActivate)
+		u.reveal()
 	}
 	if ev.SendErr != nil {
 		u.notice(msg)
@@ -657,6 +721,8 @@ func (u *ui) onDictation(ev event) {
 
 func (u *ui) why(err error) string {
 	switch {
+	case errors.Is(err, errInterrupted):
+		return u.t("why.interrupted")
 	case errors.Is(err, winint.ErrTargetChanged):
 		return u.t("why.changed")
 	case errors.Is(err, winint.ErrElevated):
@@ -783,9 +849,27 @@ func (u *ui) sampleFile() string {
 	return filepath.Join(u.app.Home(), "temp", "desktop-sample.wav")
 }
 
+// newSampleFile süren örnek kaydının dosyasıdır; kayıt başarılı olunca
+// sampleFile'ın yerine geçer, böylece başarısız kayıt eski örneği silmez.
+func (u *ui) newSampleFile() string {
+	return filepath.Join(u.app.Home(), "temp", "desktop-sample-new.wav")
+}
+
+// removeSamples iki dosyayı da siler. Önce yenisi: arada ad değişirse örnek
+// sampleFile olarak yakalanır.
+func (u *ui) removeSamples() error {
+	var errs []error
+	for _, p := range []string{u.newSampleFile(), u.sampleFile()} {
+		if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
 func (u *ui) dropSample() {
-	if err := os.Remove(u.sampleFile()); err != nil && !errors.Is(err, os.ErrNotExist) {
-		u.fail(fmt.Errorf("%s: %w", u.sampleFile(), err))
+	if err := u.removeSamples(); err != nil {
+		u.fail(err)
 	}
 }
 
@@ -820,29 +904,41 @@ func (u *ui) recordSample() {
 		u.status(u.t("status.busy"))
 		return
 	}
-	u.setSample("", 0)
-	stop, path := make(chan struct{}), u.sampleFile()
+	u.watchSession()
+	stop, path := make(chan struct{}), u.newSampleFile()
 	started := u.run("sample", func(ctx context.Context) func() {
 		clip, err := u.dict.record(ctx, stop, voice.MaxSample)
+		if err == nil && ctx.Err() != nil { // kayıt biterken iptal edildi
+			err = core.ContextError(ctx)
+		}
 		if err == nil {
 			err = clip.Check()
 		}
 		short := err == nil && clip.Duration() < voice.MinSample
 		if err == nil && !short {
 			if err = os.MkdirAll(filepath.Dir(path), 0o700); err == nil {
-				err = core.WriteFileAtomic(path, audio.EncodeWAV(clip))
+				err = os.WriteFile(path, audio.EncodeWAV(clip), 0o600)
 			}
 		}
+		cut := errors.Is(context.Cause(ctx), errInterrupted)
 		return func() {
 			u.stopSample = nil
+			if err == nil && !short && !cut {
+				err = os.Rename(path, u.sampleFile()) // eski örnek ancak şimdi silinir
+			}
+			if err != nil || cut {
+				_ = os.Remove(path)
+			}
 			u.showState()
 			switch {
+			case cut:
+				u.showInterrupted()
 			case err != nil:
 				u.notice(u.fail(err))
 			case short:
 				u.notice(u.t("status.sample_short", clip.Duration().Seconds()))
 			default:
-				u.setSample(path, clip.Duration())
+				u.setSample(u.sampleFile(), clip.Duration())
 				u.status(u.t("status.sampled"))
 			}
 		}
@@ -871,6 +967,8 @@ func (u *ui) voiceCommand(id int) {
 		switch {
 		case name == "":
 			u.status(u.t("need.name"))
+		case u.stopSample != nil: // eski örnek biraz sonra değişebilir
+			u.status(u.t("status.busy"))
 		case req.Sample == "":
 			u.status(u.t("need.file"))
 		case !req.Consent:
@@ -1040,15 +1138,18 @@ func (u *ui) loadModels(report bool) {
 			}
 			u.models, u.catalog, u.modelsErr = nil, nil, nil
 			var lines []string
-			add := func(name string, ready bool, detail string) {
-				word := u.t("check.ready")
-				if !ready {
-					word = u.t("check.missing") + " – " + detail
+			add := func(name, state, detail string) {
+				if detail != "" {
+					state += " – " + detail
 				}
-				lines = append(lines, name+": "+word)
+				lines = append(lines, name+": "+state)
 			}
 			for _, e := range engines {
-				add(e.Name, e.Ready, e.Detail)
+				if e.Ready {
+					add(e.Name, u.t("check.ready"), "")
+				} else {
+					add(e.Name, u.t("check.missing"), e.Detail)
+				}
 			}
 			for _, m := range models {
 				if m.Engine == "whisper.cpp" {
@@ -1056,7 +1157,10 @@ func (u *ui) loadModels(report bool) {
 					m.Ready = m.Ready || u.installed[m.Name]
 					u.catalog = append(u.catalog, m)
 				}
-				add(m.Name, m.Ready, m.Detail)
+				if m.Ready {
+					m.Detail = ""
+				}
+				add(m.Name, u.modelState(m), m.Detail)
 			}
 			u.installed = nil
 			u.fillModels()
@@ -1273,7 +1377,7 @@ func (u *ui) quit() {
 	}
 	u.status(u.t("status.closing"))
 	go func() {
-		u.shutdown()
+		u.shutdownWithin(u.closeWait)
 		u.post(func() {
 			u.tray.Remove()
 			procDestroyWindow.Call(u.hwnd)
@@ -1281,11 +1385,26 @@ func (u *ui) quit() {
 	}()
 }
 
+// shutdownWithin kapanışı en çok limit kadar bekler. Takılan iş uygulamayı açık
+// tutmaz: süreç bitince Windows motorları Job Object ile kapatır.
+func (u *ui) shutdownWithin(limit time.Duration) {
+	done := make(chan struct{})
+	go func() { u.shutdown(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(limit):
+		_ = u.removeSamples()
+	}
+}
+
 // shutdown süren işleri iptal eder ve uygulamanın başlattığı motorları kapatır.
+// Beklemeden önce hepsi iptal edilir; biri takılırsa diğerleri çalışmayı sürdürmez.
 func (u *ui) shutdown() {
+	u.dict.abort()
+	u.tasks.abort()
 	u.dict.close()
 	u.tasks.close()
-	_ = os.Remove(u.sampleFile())
+	_ = u.removeSamples()
 	_ = u.app.Close()
 }
 
@@ -1301,6 +1420,16 @@ func (u *ui) run(name string, fn func(context.Context) func()) bool {
 }
 
 func (u *ui) status(s string) { setText(u.ctl[idStatus], s) }
+
+// reveal pencereyi odağı almadan gösterir; küçültülmüşse geri açar.
+func (u *ui) reveal() {
+	if r, _, _ := procIsIconic.Call(u.hwnd); r != 0 {
+		procShowWindow.Call(u.hwnd, 4) // SW_SHOWNOACTIVATE
+	} else {
+		showWindow(u.hwnd, true)
+	}
+	procSetWindowPos.Call(u.hwnd, 0, 0, 0, 0, 0, swpNoMoveSize|swpNoActivate)
+}
 
 // notice pencere görünmese de kullanıcıya ulaşır; transkript içermez.
 func (u *ui) notice(s string) {

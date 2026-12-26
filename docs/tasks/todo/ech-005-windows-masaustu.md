@@ -23,6 +23,8 @@
 - [ ] İngilizceye çeviri işareti – yazıldı, taklit motorla test edildi, gerçek motorla denenmedi
 - [ ] Kodlu hata ve uyarılar ile izin beyanının TR/EN gösterimi – yazıldı, test edildi, ekranda denenmedi
 - [ ] Lab özet sayfası – yazıldı, geçici kayıtlarla test edildi, ekranda denenmedi
+- [ ] Kilit, uyku ve oturum değişiminde kaydı atma – yazıldı, taklit iletiyle test edildi, gerçek kilit ve uyku denenmedi
+- [ ] Kısmi yazımı ayrı bildirme; süreli çıkış; yeni örnek başarılı olana kadar eskisini koruma – yazıldı, taklitle test edildi, ekranda denenmedi
 - [ ] Çalışmayan pencere ve terminallerin belgelenmesi – beklenen sınırlar yazıldı, denemeyle doğrulanmadı
 
 ## Elle deneme (hepsi NOT RUN)
@@ -41,6 +43,11 @@
 - [ ] İngilizceye çeviri açıkken düğmeyle ve kısayolla dikte
 - [ ] Modeller ve Lab sayfalarının en küçük pencerede iki dilde görünümü
 - [ ] İzin işaretliyken arayüz dilini değiştirme
+- [ ] Dikte ve örnek kaydı sürerken ekranı kilitleme, uyku, kullanıcı değiştirme ve uzak oturumu koparma
+- [ ] Ana pencere küçültülmüşken ve tepsideyken kayıt göstergesinin görünmesi
+- [ ] Uzun metin tuş girişiyle yazılırken pencere değiştirme: "kısmen yazıldı" iletisi
+- [ ] Kayıt, üretim ve indirme sürerken çıkış: uygulama birkaç saniyede kapanmalı
+- [ ] Aynı pencerede sekme veya alan değiştirme (her zaman fark edilmez; bilinen sınır)
 
 ## Çıkış koşulu
 Desteklenen uygulamalarda kontrollü iş akışı çalışıyor.
