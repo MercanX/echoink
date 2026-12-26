@@ -171,7 +171,7 @@ func Open() (*App, error) {
 }
 
 // OpenAt verilen veri klasörünü kullanır. Çökmüş eski bir çalışmadan kalan geçici
-// ses dosyalarını siler.
+// ses dosyalarını ve temp klasöründeki yarım yazımları siler.
 func OpenAt(home string) (*App, error) {
 	w, err := stt.NewWhisper(home)
 	if err != nil {
@@ -191,6 +191,7 @@ func OpenAt(home string) (*App, error) {
 	a.ctx, a.cancel = context.WithCancel(context.Background())
 	a.whisper.CleanTemp()
 	a.voices.CleanTemp()
+	core.CleanTemp(home)
 	return a, nil
 }
 

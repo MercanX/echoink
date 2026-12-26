@@ -66,7 +66,7 @@ değil, 4 geçersiz girdi, 5 motor hatası, 6 zaman aşımı, 7 iptal, 8 ses ayg
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	a := &app{in: os.Stdin, out: os.Stdout, err: os.Stderr, copy: copyText}
+	a := &app{in: os.Stdin, out: os.Stdout, err: os.Stderr, copy: copyText, watch: watchSession}
 	code := a.main(ctx, os.Args[1:])
 	stop()
 	os.Exit(code)
@@ -80,6 +80,8 @@ type app struct {
 	answered bool // --json sonucu zaten yazıldı
 	// copy stt --clipboard ile metni panoya koyar; testler gerçek panoya dokunmaz.
 	copy func(text string) error
+	// watch kayıt sürerken oturum olaylarını bildirir; bkz. watchSession.
+	watch func(event func()) (stop func(), err error)
 }
 
 func errorInfo(err error) lab.ErrorInfo {
@@ -437,8 +439,29 @@ func fromMic(id string) recorder {
 	}
 }
 
-// record kullanıcı --record verdiğinde mikrofonu açar.
+var errInterrupted = errors.New("oturum olayı")
+
+// micCloseWait oturum olayının mikrofonun kapanmasını bekleyeceği en uzun süredir;
+// Windows uykudan önce yaklaşık iki saniye tanır.
+const micCloseWait = 1500 * time.Millisecond
+
+// record kullanıcı --record verdiğinde mikrofonu açar. Ekran kilitlenir,
+// bilgisayar uyur veya oturum değişirse kayıt atılır ve iptal hatası döner.
 func (a *app) record(ctx context.Context, limit time.Duration, from recorder) (audio.Clip, error) {
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	closed := make(chan struct{})
+	unwatch, err := a.watch(func() {
+		cancel(errInterrupted)
+		select {
+		case <-closed:
+		case <-time.After(micCloseWait):
+		}
+	})
+	if err != nil {
+		fmt.Fprintln(a.err, "Uyarı: ekran kilidi, uyku ve oturum değişimi izlenemiyor; bu durumlarda kayıt kendiliğinden durmaz.")
+		unwatch = func() {}
+	}
 	stop := make(chan struct{})
 	go func() { // okuma iptal edilemez; süreç kapanınca biter
 		if _, err := bufio.NewReader(a.in).ReadString('\n'); err == nil {
@@ -447,10 +470,18 @@ func (a *app) record(ctx context.Context, limit time.Duration, from recorder) (a
 	}()
 	fmt.Fprintf(a.err, "KAYIT SÜRÜYOR (en çok %v). Bitirmek için Enter, iptal için Ctrl+C.\n", limit)
 	clip, err := from(ctx, stop, limit)
-	if err == nil {
-		fmt.Fprintf(a.err, "Kayıt bitti: %.1f sn.\n", clip.Duration().Seconds())
+	close(closed)
+	unwatch()
+	switch { // kayıt biterken gelen olay ve Ctrl+C de sesi attırır
+	case context.Cause(ctx) == errInterrupted:
+		return audio.Clip{}, core.Errorf(core.KindCanceled, "ekran kilidi, uyku veya oturum değişimi nedeniyle kayıt iptal edildi; ses atıldı")
+	case err != nil:
+		return audio.Clip{}, err
+	case ctx.Err() != nil:
+		return audio.Clip{}, core.ContextError(ctx)
 	}
-	return clip, err
+	fmt.Fprintf(a.err, "Kayıt bitti: %.1f sn.\n", clip.Duration().Seconds())
+	return clip, nil
 }
 
 func describe(e lab.Experiment) string {

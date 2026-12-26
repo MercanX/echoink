@@ -36,6 +36,7 @@ Motorlar dış girdiyi kabuk komutu olarak çalıştırmamalıdır. Komutlar ayr
 - İlk POC: CLI alt süreci ile Whisper transkripsiyonu; Chatterbox için ayrı Python worker.
 - Yavaş ilk yüklemeyi azaltmak için gerektiğinde modelleri bellekte tutan kalıcı süreç karşılaştırılır.
 - Her motor ayrı süreç ve yaşam döngüsünde çalışır. Bir motorun arızası diğerini veya Go çekirdeğini düşürmemelidir.
+- Modelin ikinci kez yüklenmemesi için CLI işi açık uygulamaya iletir (`internal/ipc`): bağlantılar ayrı ayrı işlenir, sıra ortak servisin (`internal/app`) STT ve TTS kuyruklarındadır. Masaüstü henüz bağlı değil; davranış [CLI](cli.md#açık-uygulamaya-iletme), sınırlar [güvenlik](security.md) belgesinde.
 - Görev kimliği, durum, süre, hata ve iptal ayrı ayrı yönetilir.
 - İlk sürümde aynı motor üzerinde birden fazla ağır işin eş zamanlı çalışması engellenir veya sıraya alınır.
 - Boştaki motorların kapanması ve bellek boşaltma süresi ayarlanabilir olmalıdır.

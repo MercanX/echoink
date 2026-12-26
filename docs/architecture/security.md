@@ -7,6 +7,14 @@ Durum: bağlayıcı kurallar; kısmen uygulandı. Hangi bölümün yazıldığı
 - Geçici seslerin saklanması varsayılan olarak en aza indirilir; işlem sonunda temizlenir.
 - STT'nin geçici ses ve metin klasörü (`temp\stt-kilit-*`) iş sürerken kilitlidir. Çökmeden kalan klasör sonraki açılışta veya yazıya çevirmede hemen silinir; başka bir Echoink sürecinin kilitli klasörüne yaşı ne olursa olsun dokunulmaz. Sahibi kilitten anlaşılamayan klasör (eski sürümün `stt-*` klasörleri) 24 saat sonra silinir.
 - Ses profili eklemesinin geçici klasörü (`voices\.tmp-kilit-*`) aynı kilit kuralına uyar: çökmede yarım kalan ses örneği sonraki açılışta veya eklemede hemen silinir. Eski sürümün `.tmp-*` klasörleri 1 saat sonra silinir. Temizlik tamamlanmış profillere dokunmaz.
+- Yarım kalan dosya yazımı (`temp\.echoink-*.tmp`) açılışta, son değişikliği 1 saatten eskiyse silinir; sahibi belirlenemediği için yaş kuralı kullanılır. Yalnız veri kökünün `temp` klasörüne bakılır: ayar, Lab ve kullanıcının seçtiği klasörlerde kalan yarım dosyalar silinmez.
+- CLI kaydı ekran kilidinde, uykuda ve oturum değişiminde iptal edilir; ses saklanmaz ([davranış](cli.md#davranış)).
+- Uygulama bağlantısı (`internal/ipc`) named pipe'tır, ağ portu açmaz:
+  - Yalnız geçerli kullanıcının SID'ine açıktır, daha düşük bütünlükteki süreçleri ve uzak istemcileri reddeder. Ad başka süreçteyse sunucu açılmaz.
+  - İstemci, sunucunun aynı kullanıcıya ait olduğunu doğrulamadan metin veya ses göndermez; sunucu istemcinin kimliğine bürünemez.
+  - Yalnız seslendirme, yazıya çevirme ve durum yapılır. Mikrofon, profil, model, ayar ve komut işlemi yoktur.
+  - İleti boyutu, bağlantı sayısı ve bekleme süreleri sınırlıdır; bağlantı hataları metin, transkript ve ses içermez.
+  - Aynı kullanıcının öbür süreçleri güven sınırının içindedir: onlar da uygulamaya iş verebilir. Başka Windows hesabıyla erişim denemesi NOT RUN.
 - Ses profilleri, transkriptler ve günlükler yerel veri olarak tutulur; içerik loglaması varsayılan kapalıdır.
 - Geçici dosya, profil ve çıktı işlemlerinde yol doğrulaması uygulanır.
 - İşlem zaman aşımı, kayıt uzunluğu ve kaynak sınırları bulunur; değerler Lab sonrası belirlenir.

@@ -54,6 +54,7 @@ Bütün seçenekler: komutun sonuna `--help`. Hepsi `--json` kabul eder.
 - `doctor` çıkış kodu yalnız STT'nin hazır olmasına bağlıdır; TTS durumu JSON'da `tts_ready` alanındadır.
 - `lab tts` metni değil uzunluğunu kaydeder; WAV'lar veri klasöründeki `output/lab-tts` altındadır.
 - `--record` mikrofonu açar; Enter kaydı bitirir, Ctrl+C iptal eder. `--mic` verilmezse `stt` ayardaki mikrofonu, `lab stt` Windows varsayılanını kullanır; `--mic -` Windows varsayılanıdır. Seçili mikrofon takılı değilse başka mikrofona geçilmez, 8 ile biter. `microphones list` mikrofonu açmaz.
+- Ekran kilidi, uyku, kullanıcı değişimi, uzak bağlantının kopması ve oturum kapatma süren kaydı iptal eder: ses atılır, yazıya çevrilmez, 7 ile biter. Kayıt bittikten sonraki yazıya çevirme sürer. Bu olaylar izlenemiyorsa kayıt başlarken stderr'e uyarı yazılır.
 - `models list --json` hazır olmayan modelde `code` yazar: `model_missing` (kurulu değil), `model_corrupt` (bozuk, yarım veya farklı sürüm); başka nedenlerde hata türü, örneğin `not_ready`. `download_bytes` model listesindeki indirme boyutudur; alan yoksa boyut bilinmiyor. Bugün yalnız Chatterbox'ta vardır ve Python ortamını içermez.
 - `models install` modeli internetten indirir ([kurallar](security.md)); başka hiçbir komut model indirmez. Model kurulu ve sağlamsa ağa çıkmaz. Hata veya iptalde yarım dosya silinir; yeniden deneme baştan indirir.
 - `stt --threads` verilmezse ayar, ayar 0 ise 4 kullanılır (işlemci sayısını aşmaz). TTS'i etkilemez.
@@ -77,8 +78,21 @@ Bütün seçenekler: komutun sonuna `--help`. Hepsi `--json` kabul eder.
 | 7 | `canceled` | kullanıcı iptali |
 | 8 | `device` | ses aygıtı hatası (mikrofon veya hoparlör) |
 
-## Planlananlar (uygulanmadı)
-- İsteği açık uygulamaya iletme. Bugün her `tts` çağrısı modeli yeniden yükler; süreler [Lab](../lab.md#tts-ölçümü-2026-12-26) belgesinde. Durum: [karar kaydı](../project-decisions.md#açık-kararlar).
+## Açık uygulamaya iletme
+Durum: CLI ve sunucu paketi (`internal/ipc`) yazıldı, taklit servisle sınandı. Masaüstü uygulaması sunucuyu henüz başlatmıyor; bağlanana kadar her iş komutun kendisinde çalışır ve her `tts` çağrısı modeli yeniden yükler (süreler: [Lab](../lab.md#tts-ölçümü-2026-12-26)).
+
+- `stt` ve `tts` işi önce aynı kullanıcı, oturum ve veri kökündeki (`ECHOINK_HOME`) açık uygulamaya verir. `--local` bunu kapatır. Öbür komutlar iletilmez; `lab` ölçümü her zaman kendi sürecinde yapılır.
+- Kaydı her durumda CLI yapar; uygulamaya yalnız kaydedilmiş ses gider.
+- İşin nerede çalıştığı stderr'e yazılır. Stdout, JSON alanları ve hata türleri iki yolda aynıdır. Göreli `--output` komutun klasörüne göre çözülür.
+
+| Durum | Davranış |
+|---|---|
+| Uygulama kapalı | Komutun kendisinde çalışır |
+| Bağlantı sürümü farklı, uygulama doğrulanamadı veya erişilemiyor, iş iletilemeyecek kadar büyük | stderr'e uyarı yazıp komutun kendisinde çalışır |
+| Uygulama açık ama yanıt vermiyor | 6 (`app_busy`); yerelde kendiliğinden çalışmaz, `--local` önerilir |
+| İş gönderildikten sonra bağlantı koptu | 5 (`app_connection_lost`); yeniden çalıştırılmaz |
+| Uygulama iş sürerken kapatıldı | 7; yeniden çalıştırılmaz |
+| Ctrl+C | 7; uygulamadaki iş de iptal edilir |
 
 ## Kurallar
 

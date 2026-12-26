@@ -257,6 +257,11 @@ func TestOpenRemovesAbandonedSpeech(t *testing.T) {
 	put(t, profile, []byte("ses"))
 	put(t, filepath.Join(crashed, "input.wav"), []byte("ses"))
 	put(t, filepath.Join(unknown, "input.wav"), []byte("ses"))
+	partial, old := filepath.Join(home, "temp", ".echoink-1.tmp"), time.Now().Add(-2*time.Hour)
+	put(t, partial, []byte("metin"))
+	if err := os.Chtimes(partial, old, old); err != nil {
+		t.Fatal(err)
+	}
 	a, err := OpenAt(home)
 	if err != nil {
 		t.Fatal(err)
@@ -264,6 +269,9 @@ func TestOpenRemovesAbandonedSpeech(t *testing.T) {
 	defer a.Close()
 	if _, err := os.Stat(crashed); !os.IsNotExist(err) {
 		t.Errorf("sahipsiz ses kaldı: %v", err)
+	}
+	if _, err := os.Stat(partial); !os.IsNotExist(err) {
+		t.Errorf("yarım yazım kaldı: %v", err)
 	}
 	if _, err := os.Stat(unknown); err != nil {
 		t.Errorf("sahibi bilinmeyen yeni klasör silindi: %v", err)

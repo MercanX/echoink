@@ -67,6 +67,7 @@ func (a *app) stt(ctx context.Context, args []string) error {
 	clipboard := fs.Bool("clipboard", false, "metni panoya da koy")
 	timeout := fs.Duration("timeout", 10*time.Minute, "zaman aşımı")
 	noWords := fs.Bool("no-words", false, "kelime listesini motora verme")
+	local := localFlag(fs)
 	if err := a.parse(fs, args); err != nil {
 		return ignoreHelp(err)
 	}
@@ -91,7 +92,8 @@ func (a *app) stt(ctx context.Context, args []string) error {
 	defer s.Close()
 	req := service.STTRequest{Language: *lang, Model: *model, Threads: *threads, Timeout: *timeout, NoWords: *noWords, Translate: *translate}
 	// Kullanıcı boşuna konuşmasın diye motor ve ayarlar sesten önce denetlenir.
-	if err := s.CheckSTT(ctx, req); err != nil {
+	jobs := a.forwarder(s, *local)
+	if err := jobs.do(func(e engine) error { return e.CheckSTT(ctx, req) }); err != nil {
 		return err
 	}
 	switch {
@@ -109,8 +111,8 @@ func (a *app) stt(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	r, err := s.Transcribe(ctx, req)
-	if err != nil {
+	var r *service.STTResult
+	if err := jobs.do(func(e engine) (err error) { r, err = e.Transcribe(ctx, req); return err }); err != nil {
 		return err
 	}
 	return a.sttResult(r, *translate, *clipboard)
@@ -176,6 +178,7 @@ func (a *app) tts(ctx context.Context, args []string) error {
 		seed = &n
 		return nil
 	})
+	local := localFlag(fs)
 	if err := a.parse(fs, args); err != nil {
 		return ignoreHelp(err)
 	}
@@ -188,7 +191,7 @@ func (a *app) tts(ctx context.Context, args []string) error {
 		return err
 	}
 	defer s.Close()
-	r, err := s.Speak(ctx, service.TTSRequest{
+	req := service.TTSRequest{
 		Text: t, Language: *lang, Voice: *voice, Device: *device, Output: *output, Timeout: *timeout, Seed: seed,
 		Progress: func(p service.Progress) {
 			switch p.Stage {
@@ -198,8 +201,9 @@ func (a *app) tts(ctx context.Context, args []string) error {
 				fmt.Fprintf(a.err, "Üretiliyor: %d/%d\n", p.Chunk, p.Chunks)
 			}
 		},
-	})
-	if err != nil {
+	}
+	var r *service.TTSResult
+	if err := a.forwarder(s, *local).do(func(e engine) (err error) { r, err = e.Speak(ctx, req); return err }); err != nil {
 		return err
 	}
 	a.warn(r.Warnings)

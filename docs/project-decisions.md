@@ -99,6 +99,18 @@ Biçim: tarih, karar, gerekçe, onaylayan. Yeni kararlar sona eklenir.
 - Yeni bağımlılık: yok.
 - Onaylayan: geliştirici (teknik); proje sahibi onayı yok
 
+## 2026-12-26 — CLI açık uygulamaya named pipe ile bağlanır (ECH-006)
+- Karar: CLI, masaüstü uygulaması açıkken seslendirme ve yazıya çevirme işini ona iletir. Yalnız aynı Windows kullanıcısına açık named pipe kullanılır; ağ portu yok.
+- Gerekçe: Her CLI çağrısı TTS modelini yeniden yüklüyor.
+- Teknik seçimler (geçici, geliştirici):
+  - Protokol sürümü birebir eşleşmelidir; uyuşmazsa komut uyarıp işi kendisi yapar. Uygulama ve CLI aynı paketle dağıtıldığından geriye uyum katmanı yazılmadı.
+  - Gönderilmiş iş yeniden çalıştırılmaz: aynı çıktı iki kez üretilebilirdi.
+  - Yanıt vermeyen uygulamada iş yerelde kendiliğinden çalışmaz; model ikinci kez yüklenirdi.
+  - Boyut, bağlantı ve süre sınırları (`internal/ipc/ipc.go`) ölçüme dayanmaz.
+- Risk: Aynı kullanıcının başka süreçleri de uygulamaya iş verebilir. Yönetici olarak açılmış uygulamaya sıradan CLI erişemez, işi kendisi yapar (NOT RUN).
+- Yeni bağımlılık: yok (Win32 ve standart kütüphane).
+- Onaylayan: proje sahibi (iletme, named pipe, ağ portu olmaması; 2026-12-26). Teknik seçimler: geliştirici.
+
 ## Açık kararlar
 
 | Konu | Ne zaman |
@@ -108,7 +120,6 @@ Biçim: tarih, karar, gerekçe, onaylayan. Yeni kararlar sona eklenir.
 | TTS gecikme ve kalite kabul sınırı | ECH-004, proje sahibi dinledikten sonra |
 | GUI kütüphanesi ve paketleyici | İlk teknik prototip sonrası; geçici seçimler yukarıda, proje sahibinin kararı bekleniyor |
 | Varsayılan kısayollar | ECH-005; geçici seçim yukarıda |
-| Yerel IPC. Öneri: her CLI çağrısı TTS modelini yeniden yüklediği için açık uygulamaya iletme yararlı; yalnız aynı kullanıcıya açık named pipe, ağ portu yok. Uygulanmadı | Masaüstü ortak servisi kullanınca, proje sahibi onayıyla |
 | Linux/VPS | İlk Windows sürümünden sonra |
 | Fiyat / ticari model | Belirlenmedi |
 | Sürüm numarası | İlk geliştirme tesliminde |

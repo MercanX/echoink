@@ -12,9 +12,11 @@
 - [ ] Mikrofon seçimi, model kurma, iş parçacığı ayarı, İngilizceye çeviri, seed, pano, kodlu hatalar, Lab özeti (yazıldı ve taklitlerle sınandı; gerçek mikrofon, indirme, pano ve motorla NOT RUN)
 - [x] Çökmeden kalan geçici sesin açılışta silinmesi, model durum kodları, bozuk Lab kaydının listeyi engellememesi (taklit süreçlerle sınandı)
 - [ ] Türkçe harfli kelime ipuçları (motorun desteklediği yol doğrulanmadı; bugün atlanıp uyarı yazılıyor)
-- [ ] Uygulama açıkken isteği arka plan sürecine iletme (açık)
+- [ ] Uygulama açıkken isteği arka plan sürecine iletme (CLI ve sunucu paketi yazıldı, gerçek boru ve taklit servisle sınandı; masaüstüne bağlanması açık, gerçek uygulama ve motorla NOT RUN)
+- [ ] Ekran kilidi, uyku ve oturum değişiminde CLI kaydının iptali (yazıldı, taklitle sınandı; gerçek kilit, uyku ve mikrofonla NOT RUN)
+- [x] `temp` klasöründe yarım kalan yazımların açılışta silinmesi
 - [x] Uygulama kapalıyken motoru kontrollü başlatıp kapatma
-- [x] Yerel API/IPC gerekip gerekmediğinin değerlendirilmesi ([öneri](../../project-decisions.md#açık-kararlar), karar proje sahibinde)
+- [x] Yerel API/IPC gerekip gerekmediğinin değerlendirilmesi ([karar](../../project-decisions.md#2026-12-26--cli-açık-uygulamaya-named-pipe-ile-bağlanır-ech-006))
 - [x] Diğer projeler için [kullanım belgesi](../../architecture/cli.md#başka-programdan-kullanım)
 
 ## Çıkış koşulu
