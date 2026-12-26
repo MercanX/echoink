@@ -1,18 +1,29 @@
 # ECH-005: Windows masaüstü, mikrofon, kısayol ve metin aktarımı
 
-- Durum: bekliyor (todo)
+- Durum: sürüyor; kod yazıldı ve derleniyor, gerçek masaüstü denemesi NOT RUN
 - Önce bitmesi gereken: ECH-004
-- Kaynak: [Ürün kapsamı](../../product-scope.md), [Güvenlik](../../architecture/security.md)
+- Kaynak: [Ürün kapsamı](../../product-scope.md), [Güvenlik](../../architecture/security.md), [Masaüstü](../../architecture/desktop.md)
 
 ## Kapsam
-- [ ] GUI kütüphanesi kararı (prototip sonrası)
-- [ ] Sistem tepsisi; çıkışta motor süreçlerinin kapanması
-- [ ] Bas-konuş ve başlat/durdur; değiştirilebilir genel kısayollar; görünür kayıt durumu
-- [ ] Önizleme veya otomatik yapıştırma; otomatik Enter kapalı
-- [ ] Aktarımdan önce hedef pencere doğrulaması; odak değiştiyse yazmama
-- [ ] Pano içeriğini geri yükleme; kullanıcının yeni kopyaladığını ezmeme
-- [ ] TR/EN arayüz, ayarlar, isteğe bağlı açılışta başlatma
-- [ ] Çalışmayan pencere ve terminallerin belgelenmesi
+İşaretsiz maddelerin yanındaki not, kalan işi söyler.
+
+- [ ] GUI kütüphanesi kararı – geçici seçim Win32 API; proje sahibinin kararı bekleniyor
+- [ ] Sistem tepsisi; çıkışta motor süreçlerinin kapanması – yazıldı, ekranda denenmedi
+- [ ] Bas-konuş ve başlat/durdur; değiştirilebilir genel kısayol; görünür kayıt durumu – yazıldı, akış taklit kayıtla test edildi, gerçek kısayol ve mikrofon denenmedi
+- [ ] Önizleme veya otomatik yapıştırma; otomatik Enter kapalı – yazıldı, gerçek uygulamada denenmedi
+- [ ] Aktarımdan önce hedef pencere doğrulaması; odak değiştiyse yazmama – mantık test edildi, gerçek pencerede denenmedi
+- [ ] Pano içeriğini geri yükleme; kullanıcının yeni kopyaladığını ezmeme – mantık test edildi, gerçek panoda denenmedi
+- [ ] TR/EN arayüz, ayarlar, isteğe bağlı açılışta başlatma – dil ve ayar testleri geçti, açılış kaydı denenmedi
+- [ ] Çalışmayan pencere ve terminallerin belgelenmesi – beklenen sınırlar yazıldı, denemeyle doğrulanmadı
+
+## Elle deneme (hepsi NOT RUN)
+- [ ] Not Defteri, tarayıcı, terminal ve yönetici yetkili pencere
+- [ ] Türkçe karakter, emoji ve çok satırlı metin
+- [ ] Panoda resim veya dosya varken aktarım
+- [ ] Kayıt sırasında pencere değiştirme
+- [ ] Kısayol çakışması; mikrofon yok veya izin kapalı
+- [ ] %150 ölçek ve farklı ölçekli iki ekran
+- [ ] Tepsiden çıkınca motor süreçlerinin kapanması
 
 ## Çıkış koşulu
 Desteklenen uygulamalarda kontrollü iş akışı çalışıyor.
