@@ -1,6 +1,6 @@
 # Echoink Lab
 
-Durum: ortam, STT ve rapor bölümleri [CLI](architecture/cli.md) olarak yazıldı (GPU seçimi yok, yalnız CPU); dokuz model tek İngilizce örnekle ölçüldü ([sonuçlar](#stt-ölçümü-2026-12-26)), Türkçe ölçüm NOT RUN. TTS [worker ölçüm betiğiyle](#tts-ölçümü-2026-12-26) ölçüldü; `echoink lab` TTS komutu, metin aktarımı ve ekranlar planlı.
+Durum: ortam, STT ve rapor bölümleri [CLI](architecture/cli.md) olarak yazıldı (GPU seçimi yok, yalnız CPU); dokuz model tek İngilizce örnekle ölçüldü ([sonuçlar](#stt-ölçümü-2026-12-26)), Türkçe ölçüm NOT RUN. TTS [worker ölçüm betiğiyle](#tts-ölçümü-2026-12-26) ve `echoink lab tts` ile ölçüldü; metin aktarımı ve ekranlar planlı.
 
 Lab, üretim arayüzünden ayrı ve deneysel bir modüldür. Amacı tahmin yürütmek değil, onaylı motorları gerçek Windows ortamında ölçmektir. Sahte veri veya başarılıymış gibi çalışan simülasyon kullanma.
 
@@ -88,6 +88,12 @@ Koşullar:
 - Model yükleme (import + özet denetimi + yükleme): 36–87 sn, 3 ölçüm.
 - Tepe RAM 4451–4958 MB; ayrılan VRAM 3364–3964 MB.
 - İptal: 0,002 sn içinde `canceled`, çıktı ve geçici dosya kalmadı; sonraki üretim çalıştı.
+
+### GPU, Go üzerinden (`lab tts`)
+
+TR, 63 karakter, `--runs 2`, tek koşu; aynı anda Go testleri de çalışıyordu.
+- Model yükleme 91,8 sn; ilk çağrı yüklemeyle 99,7 sn (3,76 sn ses); ikinci çağrı 4,54 sn (4,20 sn ses, RTF 1,08). Tepe VRAM 3221,7 MB.
+- Ayrı koşuda (`TestRealCUDA`): yükleme 76,4 sn; üretim ortasında iptal worker'ı kapatmadı, aynı süreç sonraki sesi üretti, kapanışta süreç bitti.
 
 ### CPU, tek iş parçacığı (worker varsayılanı)
 

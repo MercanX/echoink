@@ -1,0 +1,386 @@
+package main
+
+import (
+	"context"
+	"flag"
+	"fmt"
+	"io"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"text/tabwriter"
+	"time"
+
+	service "echoink/internal/app"
+	"echoink/internal/audio"
+	"echoink/internal/core"
+	"echoink/internal/diag"
+	"echoink/internal/lab"
+	"echoink/internal/stt"
+	"echoink/internal/tts"
+)
+
+// result sonucu --json verildiyse JSON, verilmediyse metin olarak yazar.
+func (a *app) result(v any, text string) error {
+	if a.json {
+		return a.writeJSON(v)
+	}
+	return a.print(text)
+}
+
+func (a *app) warn(list []string) {
+	for _, w := range list {
+		fmt.Fprintln(a.err, "Uyarı:", w)
+	}
+}
+
+// table satırları hizalar; hücreler sekmeyle ayrılır.
+func table(rows ...string) string {
+	var b strings.Builder
+	w := tabwriter.NewWriter(&b, 0, 0, 2, ' ', 0)
+	for _, r := range rows {
+		fmt.Fprintln(w, r)
+	}
+	_ = w.Flush()
+	return b.String()
+}
+
+func state(ready bool) string {
+	if ready {
+		return "ok"
+	}
+	return "not_ready"
+}
+
+func (a *app) stt(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("stt", flag.ContinueOnError)
+	file := fs.String("file", "", "çevrilecek WAV `dosyası`; - ise stdin")
+	rec := fs.Bool("record", false, "varsayılan mikrofondan kaydet; Enter kaydı bitirir, Ctrl+C iptal eder")
+	limit := fs.Int("record-seconds", 60, "en uzun kayıt süresi, saniye")
+	lang := fs.String("lang", "", "konuşma dili: "+strings.Join(stt.Languages, ", ")+"; boşsa ayar")
+	model := fs.String("model", "", "STT modeli; boşsa ayar")
+	threads := fs.Int("threads", min(4, runtime.NumCPU()), "iş parçacığı sayısı")
+	timeout := fs.Duration("timeout", 10*time.Minute, "zaman aşımı")
+	noWords := fs.Bool("no-words", false, "kelime listesini motora verme")
+	if err := a.parse(fs, args); err != nil {
+		return ignoreHelp(err)
+	}
+	switch {
+	case (*file == "") == !*rec:
+		return core.Errorf(core.KindUsage, "--file veya --record seçeneklerinden yalnız birini verin")
+	case *threads < 1 || *threads > runtime.NumCPU():
+		return core.Errorf(core.KindUsage, "--threads 1 ile %d arasında olmalı", runtime.NumCPU())
+	case *timeout <= 0:
+		return core.Errorf(core.KindUsage, "--timeout sıfırdan büyük olmalı")
+	case *limit < 1 || *limit > maxRecordSeconds:
+		return core.Errorf(core.KindUsage, "--record-seconds 1 ile %d arasında olmalı", maxRecordSeconds)
+	}
+	s, err := service.Open()
+	if err != nil {
+		return err
+	}
+	defer s.Close()
+	req := service.STTRequest{Language: *lang, Model: *model, Threads: *threads, Timeout: *timeout, NoWords: *noWords}
+	// Kullanıcı boşuna konuşmasın diye motor ve ayarlar sesten önce denetlenir.
+	if err := s.CheckSTT(ctx, req); err != nil {
+		return err
+	}
+	switch {
+	case *rec:
+		req.Audio, err = a.record(ctx, time.Duration(*limit)*time.Second)
+	case *file == "-":
+		req.Audio, _, err = audio.DecodeFrom(a.in)
+	default:
+		req.Audio, err = audio.ReadWAV(*file)
+	}
+	if err != nil {
+		return err
+	}
+	r, err := s.Transcribe(ctx, req)
+	if err != nil {
+		return err
+	}
+	a.warn(r.Warnings)
+	return a.result(map[string]any{
+		"text": r.Transcript.Text, "language": r.Transcript.Language, "segments": r.Transcript.Segments,
+		"model": r.Model, "audio_ms": r.Audio.Milliseconds(), "elapsed_ms": r.Elapsed.Milliseconds(), "warnings": r.Warnings,
+	}, r.Transcript.Text+"\n")
+}
+
+// inputText --text veya --input ile verilen metni döndürür.
+func (a *app) inputText(text, input string) (string, error) {
+	if (text == "") == (input == "") {
+		return "", core.Errorf(core.KindUsage, "--text veya --input seçeneklerinden yalnız birini verin")
+	}
+	if text != "" {
+		return text, nil
+	}
+	if input != "-" {
+		return readText(input)
+	}
+	data, err := io.ReadAll(io.LimitReader(a.in, 1<<20))
+	if err != nil {
+		return "", core.Errorf(core.KindInput, "stdin okunamadı: %w", err)
+	}
+	return decodeText(data, "stdin")
+}
+
+func (a *app) tts(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("tts", flag.ContinueOnError)
+	text := fs.String("text", "", "seslendirilecek metin")
+	input := fs.String("input", "", "UTF-8 metin `dosyası`; - ise stdin")
+	output := fs.String("output", "", "yazılacak WAV `dosyası`; varsa üzerine yazılır")
+	lang := fs.String("lang", "", "dil: "+strings.Join(tts.Languages, ", ")+"; boşsa ayar")
+	voice := fs.String("voice", "", "ses profili; boşsa ayar, - ise motorun kendi sesi")
+	device := fs.String("device", "", "aygıt: "+strings.Join(tts.Devices, ", ")+"; boşsa ayar")
+	timeout := fs.Duration("timeout", 0, "üretim zaman aşımı; 0 ise cuda 30 dk, cpu 3 saat")
+	if err := a.parse(fs, args); err != nil {
+		return ignoreHelp(err)
+	}
+	t, err := a.inputText(*text, *input)
+	if err != nil {
+		return err
+	}
+	s, err := service.Open()
+	if err != nil {
+		return err
+	}
+	defer s.Close()
+	r, err := s.Speak(ctx, service.TTSRequest{
+		Text: t, Language: *lang, Voice: *voice, Device: *device, Output: *output, Timeout: *timeout,
+		Progress: func(p service.Progress) {
+			switch p.Stage {
+			case service.StageLoading:
+				fmt.Fprintln(a.err, "Model yükleniyor...")
+			case service.StageGenerating:
+				fmt.Fprintf(a.err, "Üretiliyor: %d/%d\n", p.Chunk, p.Chunks)
+			}
+		},
+	})
+	if err != nil {
+		return err
+	}
+	a.warn(r.Warnings)
+	return a.result(map[string]any{
+		"output": r.Output, "device": r.Device, "voice": r.Voice, "language": r.Language, "chunks": r.Chunks,
+		"audio_ms": r.Audio.Milliseconds(), "elapsed_ms": r.Elapsed.Milliseconds(), "warnings": r.Warnings,
+	}, r.Output+"\n")
+}
+
+func (a *app) voice(ctx context.Context, args []string) error {
+	if len(args) == 0 {
+		return core.Errorf(core.KindUsage, "voice için alt komut verin: list, add, play, rename veya remove")
+	}
+	fs := flag.NewFlagSet("voice "+args[0], flag.ContinueOnError)
+	var name, to, sample, lang string
+	var consent bool
+	if args[0] != "list" {
+		fs.StringVar(&name, "name", "", "profil adı")
+	}
+	switch args[0] {
+	case "list", "play", "remove":
+	case "add":
+		fs.StringVar(&sample, "sample", "", "ses örneği, WAV `dosyası` (5 sn - 2 dk)")
+		fs.StringVar(&lang, "lang", "tr", "örneğin dili: "+strings.Join(tts.Languages, ", "))
+		fs.BoolVar(&consent, "consent", false, "zorunlu açık izin beyanı: "+service.ConsentStatement)
+	case "rename":
+		fs.StringVar(&to, "to", "", "yeni ad")
+	default:
+		return core.Errorf(core.KindUsage, "bilinmeyen alt komut: voice %q", args[0])
+	}
+	if err := a.parse(fs, args[1:]); err != nil {
+		return ignoreHelp(err)
+	}
+	if args[0] != "list" && name == "" {
+		return core.Errorf(core.KindUsage, "--name verin")
+	}
+	s, err := service.Open()
+	if err != nil {
+		return err
+	}
+	defer s.Close()
+	switch args[0] {
+	case "add":
+		p, err := s.AddVoice(service.NewVoice{Name: name, Language: lang, Sample: sample, Consent: consent})
+		if err != nil {
+			return err
+		}
+		return a.result(map[string]any{"voice": p}, "Eklendi: "+p.Name+"\n")
+	case "play":
+		if err := s.PlayVoice(ctx, name); err != nil {
+			return err
+		}
+		return a.result(map[string]any{"played": name}, "")
+	case "rename":
+		p, err := s.RenameVoice(name, to)
+		if err != nil {
+			return err
+		}
+		return a.result(map[string]any{"voice": p}, "Yeni ad: "+p.Name+"\n")
+	case "remove":
+		if err := s.RemoveVoice(name); err != nil {
+			return err
+		}
+		return a.result(map[string]any{"removed": name}, "Silindi: "+name+"\n")
+	}
+	list, err := s.Voices()
+	if err != nil {
+		return err
+	}
+	rows := []string{}
+	for _, p := range list {
+		rows = append(rows, fmt.Sprintf("%s\t%s\t%.1f sn\t%s\t%s", p.Name, p.Language, float64(p.SampleMS)/1000, p.Created.Local().Format("2006-01-02"), p.Problem))
+	}
+	if len(rows) == 0 {
+		fmt.Fprintln(a.err, "Kayıtlı ses profili yok.")
+	}
+	return a.result(map[string]any{"voices": list}, table(rows...))
+}
+
+func (a *app) engines(ctx context.Context, args []string) error {
+	return a.list(ctx, "engines list", args, func(s *service.App) (any, []string, error) {
+		list, err := s.Engines(ctx)
+		rows := []string{}
+		for _, e := range list {
+			rows = append(rows, fmt.Sprintf("%s\t%s\t%s\t%s\t%s", e.Name, e.Kind, state(e.Ready), e.Version, e.Detail))
+		}
+		return map[string]any{"engines": list}, rows, err
+	})
+}
+
+func (a *app) models(ctx context.Context, args []string) error {
+	return a.list(ctx, "models list", args, func(s *service.App) (any, []string, error) {
+		list, err := s.Models(ctx)
+		rows := []string{}
+		for _, m := range list {
+			def := ""
+			if m.Default {
+				def = "(seçili)"
+			}
+			rows = append(rows, fmt.Sprintf("%s\t%s\t%s\t%s\t%s", m.Name, m.Engine, state(m.Ready), def, m.Detail))
+		}
+		return map[string]any{"models": list}, rows, err
+	})
+}
+
+func (a *app) list(ctx context.Context, name string, args []string, get func(*service.App) (any, []string, error)) error {
+	if len(args) == 0 || args[0] != "list" {
+		return core.Errorf(core.KindUsage, "kullanım: echoink %s", name)
+	}
+	if err := a.parse(flag.NewFlagSet(name, flag.ContinueOnError), args[1:]); err != nil {
+		return ignoreHelp(err)
+	}
+	s, err := service.Open()
+	if err != nil {
+		return err
+	}
+	defer s.Close()
+	v, rows, err := get(s)
+	if err != nil {
+		return err
+	}
+	return a.result(v, table(rows...))
+}
+
+func (a *app) settings(args []string) error {
+	if len(args) == 0 || args[0] != "show" && args[0] != "set" {
+		return core.Errorf(core.KindUsage, "settings için alt komut verin: show veya set")
+	}
+	fs := flag.NewFlagSet("settings "+args[0], flag.ContinueOnError)
+	var lang, model, device, voice string
+	if args[0] == "set" {
+		fs.StringVar(&lang, "lang", "", "dil: "+strings.Join(stt.Languages, ", "))
+		fs.StringVar(&model, "stt-model", "", "STT modeli")
+		fs.StringVar(&device, "tts-device", "", "TTS aygıtı: "+strings.Join(tts.Devices, ", "))
+		fs.StringVar(&voice, "voice", "", "ses profili; - ise motorun kendi sesi")
+	}
+	if err := a.parse(fs, args[1:]); err != nil {
+		return ignoreHelp(err)
+	}
+	s, err := service.Open()
+	if err != nil {
+		return err
+	}
+	defer s.Close()
+	v, err := s.Settings()
+	if err != nil {
+		return err
+	}
+	if args[0] == "set" {
+		changed := false
+		fs.Visit(func(f *flag.Flag) {
+			changed = changed || f.Name != "json"
+			switch f.Name {
+			case "lang":
+				v.Language = lang
+			case "stt-model":
+				v.STTModel = model
+			case "tts-device":
+				v.TTSDevice = device
+			case "voice":
+				if v.Voice = voice; voice == service.BuiltinVoice {
+					v.Voice = ""
+				}
+			}
+		})
+		if !changed {
+			return core.Errorf(core.KindUsage, "değiştirilecek en az bir ayar verin")
+		}
+		if err := s.SaveSettings(v); err != nil {
+			return err
+		}
+	}
+	return a.result(map[string]any{"settings": v, "words_file": s.WordsFile()}, table(
+		"lang\t"+v.Language, "stt-model\t"+v.STTModel, "tts-device\t"+v.TTSDevice, "voice\t"+orNone(v.Voice), "kelime listesi\t"+s.WordsFile()))
+}
+
+func orNone(s string) string {
+	if s == "" {
+		return "(motorun kendi sesi)"
+	}
+	return s
+}
+
+func (a *app) labTTS(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("lab tts", flag.ContinueOnError)
+	text := fs.String("text", "", "seslendirilecek metin")
+	input := fs.String("input", "", "UTF-8 metin `dosyası`; - ise stdin")
+	lang := fs.String("lang", "tr", "dil: "+strings.Join(tts.Languages, ", "))
+	device := fs.String("device", tts.DeviceCUDA, "aygıt: "+strings.Join(tts.Devices, ", "))
+	runs := fs.Int("runs", 2, "üretim sayısı; ilki model yüklemeyi içerir")
+	timeout := fs.Duration("timeout", 0, "üretim başına zaman aşımı; 0 ise cuda 30 dk, cpu 3 saat")
+	if err := a.parse(fs, args); err != nil {
+		return ignoreHelp(err)
+	}
+	if *runs < 1 || *runs > 20 {
+		return core.Errorf(core.KindUsage, "--runs 1 ile 20 arasında olmalı")
+	}
+	t, err := a.inputText(*text, *input)
+	if err != nil {
+		return err
+	}
+	home, err := core.Home()
+	if err != nil {
+		return err
+	}
+	eng := tts.NewChatterbox(home)
+	defer eng.Close()
+	e, runErr := lab.RunTTS(ctx, eng, diag.Collect(home), lab.TTSOptions{
+		Text: t, Language: *lang, Device: *device, Runs: *runs, Timeout: *timeout, Dir: filepath.Join(home, "output", "lab-tts"),
+	})
+	if e == nil {
+		return runErr
+	}
+	if err := (lab.Store{Dir: filepath.Join(home, "lab")}).Save(*e); err != nil {
+		return err
+	}
+	if a.json {
+		a.answered = true
+		if err := lab.WriteJSON(a.out, []lab.Experiment{*e}); err != nil {
+			return core.Errorf(core.KindInternal, "çıktı yazılamadı: %w", err)
+		}
+	} else if err := a.print(describe(*e)); err != nil {
+		return err
+	}
+	return runErr
+}

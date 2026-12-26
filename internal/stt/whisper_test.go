@@ -52,6 +52,11 @@ func fakeWhisper(mode string) {
 			outs = append(outs, os.Args[i])
 		case "-t":
 			i++
+		case "--prompt":
+			i++
+			if os.Args[i] != "Python, GitHub" {
+				os.Exit(5)
+			}
 		case "-ng", "-oj":
 		default: // -tr dahil, beklenmeyen her seçenek hatadır
 			fmt.Fprintln(os.Stderr, "error: unknown argument:", os.Args[i])
@@ -72,6 +77,10 @@ func fakeWhisper(mode string) {
 	switch mode {
 	case "blank":
 		text = `{"offsets":{"from":0,"to":900},"text":" [BLANK_AUDIO]"}`
+	case "bell":
+		text = `{"offsets":{"from":0,"to":900},"text":" [Bell] [Müzik çalıyor]"}`
+	case "mixed":
+		text = `{"offsets":{"from":0,"to":500},"text":" [Bell]"},{"offsets":{"from":500,"to":900},"text":" [Not] listeyi aç, dizi[0]."}`
 	case "translate":
 		translate = "true"
 	}
@@ -199,6 +208,26 @@ func TestTranscribeReportsDifferentTexts(t *testing.T) {
 	}
 }
 
+func TestSoundTagsAreDroppedButSpeechStays(t *testing.T) {
+	w := setup(t, "mixed")
+	req := request()
+	var skipped []string
+	var err error
+	if req.Prompt, skipped, err = WordPrompt([]string{"Python", "ışık", "GitHub"}); err != nil || len(skipped) != 1 {
+		t.Fatalf("ipucu %q, atlanan %q, %v", req.Prompt, skipped, err)
+	}
+	res, err := w.Transcribe(context.Background(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Transcript.Text != "[Not] listeyi aç, dizi[0]." {
+		t.Errorf("metin = %q", res.Transcript.Text)
+	}
+	if _, _, err := WordPrompt([]string{strings.Repeat("a", 601)}); core.KindOf(err) != core.KindInput {
+		t.Errorf("uzun liste: %v", err)
+	}
+}
+
 func TestUnlistedDLLBlocksEngine(t *testing.T) {
 	w := setup(t, "ok")
 	write(t, filepath.Join(w.EngineDir, "ggml-yabanci.DLL"), []byte("x"))
@@ -211,6 +240,7 @@ func TestTranscribeEngineFailures(t *testing.T) {
 	for mode, want := range map[string]core.Kind{
 		"crash": core.KindEngine, "silent-fail": core.KindEngine,
 		"translate": core.KindEngine, "blank": core.KindInput,
+		"bell": core.KindInput,
 	} {
 		t.Run(mode, func(t *testing.T) {
 			w := setup(t, mode)

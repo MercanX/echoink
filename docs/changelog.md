@@ -6,3 +6,4 @@
 - 2026-12-26: Go çekirdek, `echoink doctor`, `lab stt` ve `lab export` komutları eklendi (ECH-001). whisper.cpp adapter'ı, WAV ve mikrofon girdisi, WER/CER yazıldı (ECH-002 sürüyor).
 - 2026-12-26: whisper.cpp v1.9.6 (derleme b5907) ve dokuz model SHA-256 ile sabitlendi, gerçek motorla denendi ve ölçüldü. Motor klasöründe listede olmayan DLL reddediliyor; tekrarlar farklı metin üretirse bildiriliyor.
 - 2026-12-26: Chatterbox worker'ı (`workers/chatterbox`) ve ölçüm betiği eklendi; motor, model ve paketler sabitlendi (ECH-003 sürüyor). RTX 2060'ta TR/FR/EN ses üretildi; CPU'da aralıklı çökme açık.
+- 2026-12-26: Chatterbox Go'ya bağlandı; `stt`, `tts`, `voice`, `engines`, `models`, `settings` ve `lab tts` komutları, izin beyanlı ses profilleri, kelime listesi ve ortak servis (`internal/app`) eklendi (ECH-006 sürüyor). `doctor` TTS durumunu gösteriyor. `[Bell]` gibi ses etiketleri metne alınmıyor. Çıkış kodu 8 artık hoparlör hatasını da kapsıyor.

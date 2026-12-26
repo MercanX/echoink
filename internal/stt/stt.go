@@ -5,6 +5,7 @@ package stt
 import (
 	"context"
 	"slices"
+	"strings"
 	"time"
 
 	"echoink/internal/audio"
@@ -31,6 +32,30 @@ type Request struct {
 	// soğuk, sonrakiler sıcak çağrıdır. Ölçüm dışında 1 kullanılır.
 	Runs    int
 	Timeout time.Duration
+	// Prompt motora ipucu olarak verilen başlangıç metnidir (bkz. WordPrompt).
+	Prompt string
+}
+
+// maxPromptChars geçici sınırdır; Whisper başlangıç metninin yalnız sınırlı bir
+// bölümünü kullanır.
+const maxPromptChars = 600
+
+// WordPrompt kelime listesini başlangıç metnine çevirir. whisper-cli
+// argümanları sistem kod sayfasıyla okuduğundan ASCII dışı harf içeren kelimeler
+// bozulurdu; bunlar metne konmaz ve skipped ile bildirilir.
+func WordPrompt(words []string) (prompt string, skipped []string, err error) {
+	var use []string
+	for _, w := range words {
+		if isASCII(w) {
+			use = append(use, w)
+		} else {
+			skipped = append(skipped, w)
+		}
+	}
+	if prompt = strings.Join(use, ", "); len(prompt) > maxPromptChars {
+		return "", skipped, core.Errorf(core.KindInput, "kelime listesi çok uzun: %d karakter, en çok %d", len(prompt), maxPromptChars)
+	}
+	return prompt, skipped, nil
 }
 
 func (r Request) validate() error {
@@ -41,6 +66,8 @@ func (r Request) validate() error {
 		return core.Errorf(core.KindUsage, "iş parçacığı sayısı en az 1 olmalı")
 	case r.Runs < 1:
 		return core.Errorf(core.KindUsage, "çalıştırma sayısı en az 1 olmalı")
+	case !isASCII(r.Prompt) || len(r.Prompt) > maxPromptChars:
+		return core.Errorf(core.KindUsage, "başlangıç metni yalnız ASCII ve en çok %d karakter olabilir", maxPromptChars)
 	}
 	return r.Audio.Check()
 }

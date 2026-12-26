@@ -127,6 +127,9 @@ func (w *Whisper) Transcribe(ctx context.Context, req Request) (*Result, error) 
 		return nil, err
 	}
 	args := []string{"-m", model, "-l", req.Language, "-t", strconv.Itoa(req.Threads), "-ng", "-oj"}
+	if req.Prompt != "" {
+		args = append(args, "--prompt", req.Prompt)
+	}
 	for i := 0; i < req.Runs; i++ {
 		args = append(args, "-f", input, "-of", outName(i))
 	}
@@ -240,6 +243,11 @@ func lastErrorLine(stderr []byte) string {
 	return ""
 }
 
+// soundTagRE yalnız "[Bell]", "[BLANK_AUDIO]" gibi ses etiketlerinden oluşan
+// parçayı bulur. Yanında başka metin olan parça gerçek konuşma olabileceğinden
+// olduğu gibi kalır; harf içermeyen köşeli parantez ("[0]") etiket sayılmaz.
+var soundTagRE = regexp.MustCompile(`^\s*(\[[^\[\]]*\p{L}[^\[\]]*\]\s*)+$`)
+
 func readTranscript(path string) (Transcript, error) {
 	fail := func(err error) (Transcript, error) {
 		return Transcript{}, core.Errorf(core.KindEngine, "motor çıktısı okunamadı: %w", err)
@@ -273,7 +281,7 @@ func readTranscript(path string) (Transcript, error) {
 	t := Transcript{Language: out.Result.Language, Segments: []Segment{}}
 	var b strings.Builder
 	for _, s := range out.Transcription {
-		if strings.TrimSpace(s.Text) == "[BLANK_AUDIO]" {
+		if soundTagRE.MatchString(s.Text) {
 			continue
 		}
 		b.WriteString(s.Text)

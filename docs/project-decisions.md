@@ -63,6 +63,17 @@ Biçim: tarih, karar, gerekçe, onaylayan. Yeni kararlar sona eklenir.
 - Risk: Chatterbox deposunun bakımı durdurulmuş olarak bildiriliyor ([Motorlar](architecture/engines.md#chatterbox)).
 - Onaylayan: geliştirici (teknik); proje sahibi onayı yok
 
+## 2026-12-26 — Ortak servis, CLI ve ses profilleri (ECH-006)
+- Karar:
+  - CLI ve masaüstü motorlara yalnız `internal/app` üzerinden erişir. STT ve TTS kuyrukları ayrıdır; TTS modeli servis kapanana kadar bellekte kalır.
+  - Geçici varsayılanlar: dil `tr`, STT `base`, TTS `cuda`, ses profili yok. Lab kararı değildir; ECH-004 açık kalır.
+  - CUDA hatasında CPU'ya kendiliğinden geçilmez: CPU ölçümde çok daha yavaş ve çökme kaydı var.
+  - Ses profili `--consent` olmadan eklenmez; beyan metni ve zamanı profille saklanır. Profil klasörü rastgele kimlik taşır, ad dosya yoluna girmez.
+  - Kelime ipucunda ASCII dışı kelimeler atlanır ve uyarı verilir.
+- Geçici sınırlar (ölçüme dayanmaz): örnek 5 sn - 2 dk; kelime ipucu 600 karakter; model yükleme 5 dk; üretim cuda 30 dk, cpu 3 saat; iptal yanıtı 10 sn.
+- Yeni bağımlılık: yok.
+- Onaylayan: geliştirici (teknik); proje sahibi onayı yok
+
 ## Açık kararlar
 
 | Konu | Ne zaman |
@@ -72,7 +83,7 @@ Biçim: tarih, karar, gerekçe, onaylayan. Yeni kararlar sona eklenir.
 | TTS gecikme ve kalite kabul sınırı | ECH-004, proje sahibi dinledikten sonra |
 | GUI kütüphanesi ve paketleyici | İlk teknik prototip sonrası |
 | Varsayılan kısayollar | ECH-005 |
-| Yerel API/IPC | CLI'den sonra |
+| Yerel IPC. Öneri: her CLI çağrısı TTS modelini yeniden yüklediği için açık uygulamaya iletme yararlı; yalnız aynı kullanıcıya açık named pipe, ağ portu yok. Uygulanmadı | Masaüstü ortak servisi kullanınca, proje sahibi onayıyla |
 | Linux/VPS | İlk Windows sürümünden sonra |
 | Fiyat / ticari model | Belirlenmedi |
 | Sürüm numarası | İlk geliştirme tesliminde |

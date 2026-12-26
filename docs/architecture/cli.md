@@ -5,13 +5,46 @@
 ```powershell
 echoink --help
 echoink doctor [--json]
-echoink lab stt --file "kayıt.wav" --lang tr --reference "metin.txt" --json
-echoink lab stt --record --record-seconds 60
+echoink stt --file "kayıt.wav" --lang tr --json
+echoink stt --record --record-seconds 60
+echoink tts --text "Merhaba dünya." --lang tr --output "merhaba.wav"
+echoink tts --input "metin.txt" --voice "Benim sesim" --output "metin.wav" --json
+echoink voice add --name "Benim sesim" --sample "örnek.wav" --lang tr --consent
+echoink voice list
+echoink voice play --name "Benim sesim"
+echoink voice rename --name "Benim sesim" --to "Yeni ad"
+echoink voice remove --name "Yeni ad"
+echoink engines list
+echoink models list
+echoink settings show
+echoink settings set --lang tr --stt-model base --tts-device cuda --voice "Benim sesim"
+echoink lab stt --file "kayıt.wav" --lang tr --reference "metin.txt" --words "kelimeler.txt" --json
+echoink lab tts --text "Merhaba dünya." --lang tr --device cuda --runs 2
 echoink lab export --format csv --output "deneyler.csv"
 ```
 
-Bütün seçenekler: `echoink lab stt --help`, `echoink lab export --help`.
+Bütün seçenekler: komutun sonuna `--help`. Hepsi `--json` kabul eder.
 
+### Başka programdan kullanım
+1. Argümanları ayrı ayrı verin; uzun metni `tts --input -` ile stdin'den UTF-8 gönderin. `stt --file -` WAV'ı stdin'den okur.
+2. Önce çıkış koduna bakın, sonra stdout'taki JSON'u okuyun. İlerleme ve uyarılar stderr'dedir; uyarılar JSON'da `warnings` içinde de bulunur.
+
+| Komut | JSON alanları |
+|---|---|
+| `stt` | `text`, `language`, `segments`, `model`, `audio_ms`, `elapsed_ms`, `warnings` |
+| `tts` | `output`, `device`, `voice`, `language`, `chunks`, `audio_ms`, `elapsed_ms`, `warnings` |
+| `voice list` / `add`, `rename` / `play` / `remove` | `voices` / `voice` / `played` / `removed` |
+| `engines list`, `models list` | `engines`, `models` |
+| `settings show`, `settings set` | `settings`, `words_file` |
+
+### Davranış
+- Verilmeyen dil, model, aygıt ve ses `settings` değerlerinden gelir. `--voice -` motorun kendi sesidir.
+- `tts --output` zorunludur; dosya varsa üzerine yazılır. CUDA kullanılamazsa CPU'ya kendiliğinden geçilmez, hata döner.
+- `voice add` için `--consent` zorunludur; beyan metni ve zamanı profile kaydedilir. Örnek 5 sn - 2 dk WAV olmalıdır.
+- Kelime listesi `settings show` çıktısındaki dosyadır: satır başına bir kelime, `#` yorum. Motora ipucu olarak verilir; en çok 600 karakter kullanılır, ASCII dışı kelimeler atlanır ve uyarı yazılır. Doğruluğa etkisi NOT RUN. `stt --no-words` listeyi kapatır.
+- Yalnız `[Bell]` gibi köşeli ses etiketinden oluşan bölümler metne alınmaz; konuşmayla karışık bölüm olduğu gibi kalır.
+- `doctor` çıkış kodu yalnız STT'nin hazır olmasına bağlıdır; TTS durumu JSON'da `tts_ready` alanındadır.
+- `lab tts` metni değil uzunluğunu kaydeder; WAV'lar veri klasöründeki `output/lab-tts` altındadır.
 - `--record` mikrofonu açar; Enter kaydı bitirir, Ctrl+C iptal eder.
 - `lab stt` her modeli `--runs` kez çalıştırır; ilk çağrı soğuk, sonrakiler sıcak yazılır. Kayıtlar veri klasöründeki `lab` altındadır.
 - Deney kaydı ve JSON çıktısı transkripti içerir; CSV içermez. Metin ilk çağrınındır; tekrarlar farklı metin üretirse JSON'da `text_varies` doğru olur ve metin çıktısında uyarı yazılır.
@@ -27,21 +60,11 @@ Bütün seçenekler: `echoink lab stt --help`, `echoink lab export --help`.
 | 5 | `engine` | motor hatası |
 | 6 | `timeout` | zaman aşımı |
 | 7 | `canceled` | kullanıcı iptali |
-| 8 | `device` | mikrofon hatası |
+| 8 | `device` | ses aygıtı hatası (mikrofon veya hoparlör) |
 
-## Planlanan komutlar (uygulanmadı)
-
-```powershell
-echoink engines list
-echoink models list
-echoink stt --file "recording.wav" --lang tr
-echoink stt --record --lang tr --clipboard
-echoink tts --text "Merhaba dünya." --lang tr --voice benim-sesim --output "hello.wav"
-echoink tts --input "metin.txt" --voice benim-sesim --output "metin.wav"
-echoink voice list
-echoink voice add --name benim-sesim --sample "reference.wav"
-echoink voice remove --name benim-sesim
-```
+## Planlananlar (uygulanmadı)
+- `stt --clipboard`: metni panoya yazma.
+- İsteği açık uygulamaya iletme. Bugün her `tts` çağrısı modeli yeniden yükler; süreler [Lab](../lab.md#tts-ölçümü-2026-12-26) belgesinde. Durum: [karar kaydı](../project-decisions.md#açık-kararlar).
 
 ## Kurallar
 

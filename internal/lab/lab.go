@@ -30,8 +30,8 @@ const (
 type Experiment struct {
 	ID       string          `json:"id"`
 	Time     time.Time       `json:"time"`
-	Kind     string          `json:"kind"` // "stt"
-	Status   string          `json:"status"`
+	Kind     string          `json:"kind"` // "stt" veya "tts"
+	Status  string          `json:"status"`
 	Error    *ErrorInfo      `json:"error,omitempty"`
 	System   diag.System     `json:"system"`
 	Engine   string          `json:"engine"`
@@ -41,12 +41,17 @@ type Experiment struct {
 	Device   string          `json:"device"`
 	Language string          `json:"language"`
 	Threads  int             `json:"threads"`
-	Source   string          `json:"source"` // "file" veya "microphone"
+	Source   string          `json:"source"` // "file", "microphone" veya "text"
 	Runs     []Run           `json:"runs"`
 	Metrics  Metrics         `json:"metrics"`
 	Output   *stt.Transcript `json:"output,omitempty"` // ilk (soğuk) çağrının metni
 	// TextVaries true ise sıcak çağrılardan en az biri Output'tan farklı metin verdi.
 	TextVaries bool `json:"text_varies"`
+	// Prompt STT motoruna verilen kelime ipucudur.
+	Prompt string `json:"prompt,omitempty"`
+	// TTS deneyinde metnin kendisi değil uzunluğu ve üretilen dosyalar saklanır.
+	Characters int      `json:"characters,omitempty"`
+	Files      []string `json:"files,omitempty"`
 }
 
 type ErrorInfo struct {
@@ -86,6 +91,7 @@ type STTOptions struct {
 	Runs      int
 	Timeout   time.Duration
 	Reference string // boşsa WER/CER hesaplanmaz
+	Prompt    string // bkz. stt.WordPrompt
 }
 
 // RunSTT modelleri sırayla dener. Her deney başarısız olsa da done ile
@@ -106,7 +112,7 @@ func RunSTT(ctx context.Context, eng *stt.Whisper, sys diag.System, o STTOptions
 		job, err := q.Submit(ctx, "stt "+model, 0, func(ctx context.Context) (err error) {
 			res, err = eng.Transcribe(ctx, stt.Request{
 				Audio: o.Audio, Model: model, Language: o.Language,
-				Threads: o.Threads, Runs: o.Runs, Timeout: o.Timeout,
+				Threads: o.Threads, Runs: o.Runs, Timeout: o.Timeout, Prompt: o.Prompt,
 			})
 			return err
 		})
@@ -131,7 +137,7 @@ func newExperiment(eng *stt.Whisper, sys diag.System, o STTOptions, model string
 	e := Experiment{
 		ID: job.ID, Time: job.Queued, Kind: "stt", Status: StatusOK, System: sys,
 		Engine: "whisper.cpp " + eng.Manifest.Engine.Version, Model: model, Quant: "none", Device: "cpu",
-		Language: o.Language, Threads: o.Threads, Source: o.Source, Runs: []Run{},
+		Language: o.Language, Threads: o.Threads, Source: o.Source, Runs: []Run{}, Prompt: o.Prompt,
 	}
 	e.Metrics.AudioMS = millis(o.Audio.Duration())
 	for _, m := range eng.Manifest.Models.Files {
@@ -143,20 +149,24 @@ func newExperiment(eng *stt.Whisper, sys diag.System, o STTOptions, model string
 		e.Quant = model[i+1:]
 	}
 	if job.Err != nil {
-		kind := core.KindOf(job.Err)
-		e.Error = &ErrorInfo{Kind: kind, Message: job.Err.Error()}
-		switch {
-		case job.Started.IsZero(), kind == core.KindNotReady, kind == core.KindUsage:
-			e.Status = core.NotRun
-		case kind == core.KindTimeout:
-			e.Status = StatusTimeout
-		case kind == core.KindCanceled:
-			e.Status = StatusCanceled
-		default:
-			e.Status = StatusFail
-		}
+		e.setError(job.Err, !job.Started.IsZero())
 	}
 	return e
+}
+
+func (e *Experiment) setError(err error, started bool) {
+	kind := core.KindOf(err)
+	e.Error = &ErrorInfo{Kind: kind, Message: err.Error()}
+	switch {
+	case !started, kind == core.KindNotReady, kind == core.KindUsage:
+		e.Status = core.NotRun
+	case kind == core.KindTimeout:
+		e.Status = StatusTimeout
+	case kind == core.KindCanceled:
+		e.Status = StatusCanceled
+	default:
+		e.Status = StatusFail
+	}
 }
 
 func (e *Experiment) fill(o STTOptions, r *stt.Result) {

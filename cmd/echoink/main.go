@@ -20,10 +20,12 @@ import (
 	"unicode/utf8"
 
 	"echoink/internal/audio"
+	"echoink/internal/config"
 	"echoink/internal/core"
 	"echoink/internal/diag"
 	"echoink/internal/lab"
 	"echoink/internal/stt"
+	"echoink/internal/tts"
 )
 
 // exitCodes diğer programların güvendiği sözleşmedir; değerleri değiştirilmez.
@@ -41,15 +43,22 @@ var exitCodes = map[core.Kind]int{
 const usage = `Echoink - yerel konuşma ve yazı araçları
 
 Kullanım:
-  echoink doctor [--json]       Ortamı, motoru ve modelleri denetler
-  echoink lab stt [seçenekler]  Konuşmayı yazıya çevirir ve ölçer
-  echoink lab export [seçenekler]
-                                Kayıtlı deneyleri JSON veya CSV olarak verir
+  echoink stt         Konuşmayı yazıya çevirir (dosya, stdin veya mikrofon)
+  echoink tts         Metni WAV dosyasına seslendirir (metin, dosya veya stdin)
+  echoink voice       Ses profilleri: list, add, play, rename, remove
+  echoink engines list
+                      Motorların durumu
+  echoink models list Modellerin durumu
+  echoink settings    Ayarlar: show, set
+  echoink doctor      Ortamı, motorları ve modelleri denetler
+  echoink lab stt     Konuşmayı yazıya çevirir ve ölçer
+  echoink lab tts     Metni seslendirir ve ölçer
+  echoink lab export  Kayıtlı deneyleri JSON veya CSV olarak verir
 
-Seçenekler için: echoink lab stt --help
+Her komut --json ve --help kabul eder; ör. echoink tts --help
 
 Çıkış kodları: 0 başarı, 1 iç hata, 2 hatalı kullanım, 3 motor veya model hazır
-değil, 4 geçersiz girdi, 5 motor hatası, 6 zaman aşımı, 7 iptal, 8 mikrofon hatası
+değil, 4 geçersiz girdi, 5 motor hatası, 6 zaman aşımı, 7 iptal, 8 ses aygıtı hatası
 `
 
 func main() {
@@ -95,12 +104,26 @@ func (a *app) dispatch(ctx context.Context, args []string) error {
 		return a.print(usage)
 	case args[0] == "doctor":
 		return a.doctor(ctx, args[1:])
+	case args[0] == "stt":
+		return a.stt(ctx, args[1:])
+	case args[0] == "tts":
+		return a.tts(ctx, args[1:])
+	case args[0] == "voice":
+		return a.voice(ctx, args[1:])
+	case args[0] == "engines":
+		return a.engines(ctx, args[1:])
+	case args[0] == "models":
+		return a.models(ctx, args[1:])
+	case args[0] == "settings":
+		return a.settings(args[1:])
+	case args[0] == "lab" && len(args) > 1 && args[1] == "tts":
+		return a.labTTS(ctx, args[2:])
 	case args[0] == "lab" && len(args) > 1 && args[1] == "stt":
 		return a.labSTT(ctx, args[2:])
 	case args[0] == "lab" && len(args) > 1 && args[1] == "export":
 		return a.labExport(args[2:])
 	case args[0] == "lab":
-		return core.Errorf(core.KindUsage, "lab için alt komut verin: stt veya export")
+		return core.Errorf(core.KindUsage, "lab için alt komut verin: stt, tts veya export")
 	}
 	return core.Errorf(core.KindUsage, "bilinmeyen komut %q; yardım: echoink --help", args[0])
 }
@@ -181,6 +204,7 @@ func (a *app) doctor(ctx context.Context, args []string) error {
 		System   diag.System `json:"system"`
 		Home     string      `json:"home"`
 		STTReady bool        `json:"stt_ready"`
+		TTSReady bool        `json:"tts_ready"` // CUDA'nın çalıştığını göstermez
 		Engines  []component `json:"engines"`
 		Models   []component `json:"models"`
 	}{System: diag.Collect(home), Home: home, Models: []component{}}
@@ -190,8 +214,11 @@ func (a *app) doctor(ctx context.Context, args []string) error {
 	if !h.Ready {
 		engine.Status, engine.Detail = "not_ready", h.Detail
 	}
-	report.Engines = []component{engine,
-		{"chatterbox", "not_ready", "bu sürümde desteklenmiyor"}}
+	c := tts.NewChatterbox(home)
+	defer c.Close()
+	ch := c.Health(ctx)
+	report.TTSReady = ch.Ready
+	report.Engines = []component{engine, {strings.TrimSpace("chatterbox " + ch.Version), state(ch.Ready), ch.Detail}}
 	usable := false
 	for _, m := range w.Manifest.Models.Files {
 		err := w.Load(ctx, m.Name)
@@ -255,6 +282,7 @@ func (a *app) labSTT(ctx context.Context, args []string) error {
 	runs := fs.Int("runs", 3, "çağrı sayısı; ilki soğuk, sonrakiler sıcak ölçülür")
 	timeout := fs.Duration("timeout", 10*time.Minute, "model başına zaman aşımı")
 	reference := fs.String("reference", "", "WER/CER için doğru metni içeren UTF-8 `dosya`")
+	words := fs.String("words", "", "motora ipucu verilecek kelimeler, her satırda bir tane, UTF-8 `dosya`")
 	if err := a.parse(fs, args); err != nil {
 		return ignoreHelp(err)
 	}
@@ -289,6 +317,23 @@ func (a *app) labSTT(ctx context.Context, args []string) error {
 	if *reference != "" {
 		if o.Reference, err = readText(*reference); err != nil {
 			return err
+		}
+	}
+	if *words != "" {
+		text, err := readText(*words)
+		if err != nil {
+			return err
+		}
+		list, err := config.ParseWords([]byte(text))
+		if err != nil {
+			return err
+		}
+		var skipped []string
+		if o.Prompt, skipped, err = stt.WordPrompt(list); err != nil {
+			return err
+		}
+		if len(skipped) > 0 {
+			a.warn([]string{"motora verilemeyen kelimeler (yalnız İngilizce harf desteklenir): " + strings.Join(skipped, ", ")})
 		}
 	}
 	if *rec {
@@ -357,12 +402,16 @@ func readText(path string) (string, error) {
 	if err != nil {
 		return "", core.Errorf(core.KindInput, "metin dosyası okunamadı: %w", err)
 	}
+	return decodeText(data, path)
+}
+
+func decodeText(data []byte, source string) (string, error) {
 	data = bytes.TrimPrefix(data, []byte("\xef\xbb\xbf"))
 	if !utf8.Valid(data) {
-		return "", core.Errorf(core.KindInput, "metin dosyası UTF-8 değil: %s", path)
+		return "", core.Errorf(core.KindInput, "metin UTF-8 değil: %s", source)
 	}
 	if len(bytes.TrimSpace(data)) == 0 {
-		return "", core.Errorf(core.KindInput, "metin dosyası boş: %s", path)
+		return "", core.Errorf(core.KindInput, "metin boş: %s", source)
 	}
 	return string(data), nil
 }
@@ -390,7 +439,12 @@ func describe(e lab.Experiment) string {
 		fmt.Fprintf(&b, "  %s\n\n", e.Error.Message)
 		return b.String()
 	}
-	fmt.Fprintf(&b, "  %s\n", e.Output.Text)
+	if e.Output != nil {
+		fmt.Fprintf(&b, "  %s\n", e.Output.Text)
+	}
+	for _, f := range e.Files {
+		fmt.Fprintf(&b, "  %s\n", f)
+	}
 	for _, r := range e.Runs {
 		name := "sıcak"
 		if r.Phase == "cold" {
