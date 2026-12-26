@@ -43,7 +43,7 @@ const (
 	maxNameRune = 64
 	// maxSampleSize 2 dakikalık 192 kHz stereo 32 bit sese yeter.
 	maxSampleSize = 200 << 20
-	// tempAge geçen yarım ekleme, sahibi ölmüş sayılır; ekleme saniyeler sürer.
+	// tempAge geçen kilitsiz biçimdeki yarım eklemenin sahibi ölmüş sayılır; ekleme saniyeler sürer.
 	tempAge = time.Hour
 )
 
@@ -51,6 +51,8 @@ const (
 	profileFile = "profile.json"
 	sampleFile  = "sample.wav"
 	tempPrefix  = ".tmp-"
+	// Bu önekli klasörün sahibi, ekleme sürerken yanındaki ".lock" dosyasını kilitli tutar.
+	ownedPrefix = tempPrefix + "kilit-"
 )
 
 // Consent açık izin beyanının kaydıdır.
@@ -229,15 +231,11 @@ func (s Store) Add(r AddRequest) (Profile, error) {
 
 // create profili geçici klasörde hazırlayıp yerine taşır; yarım profil görünmez.
 func (s Store) create(p Profile, sample []byte) error {
-	if err := os.MkdirAll(s.Dir, 0o700); err != nil {
-		return err
-	}
-	s.CleanTemp()
-	tmp, err := os.MkdirTemp(s.Dir, tempPrefix)
+	tmp, release, err := s.tempDir(p.ID)
 	if err != nil {
 		return err
 	}
-	defer os.RemoveAll(tmp) // taşındıysa bir şey yapmaz
+	defer release()
 	if err := os.WriteFile(filepath.Join(tmp, sampleFile), sample, 0o600); err != nil {
 		return err
 	}
@@ -247,12 +245,40 @@ func (s Store) create(p Profile, sample []byte) error {
 	return os.Rename(tmp, filepath.Join(s.Dir, p.ID))
 }
 
+// tempDir eklemenin geçici klasörünü açar; önce çökmeden kalanları siler. release
+// klasörü siler (taşındıysa bir şey yapmaz) ve kilidi bırakır. Kilit klasörden
+// önce alınır, sonra bırakılır; başka bir süreç klasörü hiçbir an sahipsiz görmez.
+func (s Store) tempDir(id string) (dir string, release func(), err error) {
+	if err := os.MkdirAll(s.Dir, 0o700); err != nil {
+		return "", nil, err
+	}
+	s.CleanTemp()
+	dir = filepath.Join(s.Dir, ownedPrefix+id)
+	unlock, err := core.LockFile(tempLock(dir), 0)
+	if err != nil {
+		return "", nil, err
+	}
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		unlock()
+		return "", nil, err
+	}
+	return dir, func() { _ = os.RemoveAll(dir); unlock() }, nil
+}
+
+func tempLock(dir string) string { return dir + ".lock" }
+
 // CleanTemp süreç yarıda ölünce kalan geçici ekleme klasörlerini, içlerindeki ses
-// örneğiyle birlikte siler. Yeni olan (başka süreç ekliyor olabilir) veya create'in
-// yazmadığı bir şey içeren klasöre dokunmaz. Klasör oluşturmaz.
+// örneğiyle birlikte siler. Kilidi tutulan klasör süren bir eklemedir, yaşı ne
+// olursa olsun ona dokunmaz. Kilit bilmeyen eski sürümün klasörünü ancak tempAge
+// geçmişse ve içinde yalnız create'in yazdıkları varsa siler. Tamamlanmış
+// profillere bakmaz, klasör oluşturmaz.
 func (s Store) CleanTemp() {
 	entries, _ := os.ReadDir(s.Dir)
 	for _, e := range entries {
+		if e.IsDir() && strings.HasPrefix(e.Name(), ownedPrefix) {
+			cleanOwned(filepath.Join(s.Dir, e.Name()))
+			continue
+		}
 		digits, ok := strings.CutPrefix(e.Name(), tempPrefix)
 		if !ok || digits == "" || strings.Trim(digits, "0123456789") != "" || !e.IsDir() {
 			continue
@@ -262,11 +288,30 @@ func (s Store) CleanTemp() {
 		if err != nil || !stale(e) || slices.ContainsFunc(files, func(f fs.DirEntry) bool { return !ownFile(f) || !stale(f) }) {
 			continue
 		}
-		for _, f := range files {
+		removeOwn(dir, files)
+	}
+}
+
+// cleanOwned kilidi alınabilen, yani sahibi ölmüş klasörü siler. Kilit alınamazsa
+// klasör kalır, sonraki temizlikte yeniden denenir.
+func cleanOwned(dir string) {
+	unlock, err := core.LockFile(tempLock(dir), 0)
+	if err != nil {
+		return
+	}
+	defer unlock()
+	files, _ := os.ReadDir(dir)
+	removeOwn(dir, files)
+}
+
+// removeOwn yalnız create'in yazdığı dosyaları, sonra boş kaldıysa klasörü siler.
+func removeOwn(dir string, files []fs.DirEntry) {
+	for _, f := range files {
+		if ownFile(f) {
 			_ = os.Remove(filepath.Join(dir, f.Name()))
 		}
-		_ = os.Remove(dir) // boş değilse silinmez
 	}
+	_ = os.Remove(dir) // boş değilse silinmez
 }
 
 func stale(e fs.DirEntry) bool {

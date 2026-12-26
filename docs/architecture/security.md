@@ -6,6 +6,7 @@ Durum: bağlayıcı kurallar; kısmen uygulandı. Hangi bölümün yazıldığı
 - Arka planda gizli dinleme veya otomatik ağ aktarımı yoktur.
 - Geçici seslerin saklanması varsayılan olarak en aza indirilir; işlem sonunda temizlenir.
 - STT'nin geçici ses ve metin klasörü (`temp\stt-kilit-*`) iş sürerken kilitlidir. Çökmeden kalan klasör sonraki açılışta veya yazıya çevirmede hemen silinir; başka bir Echoink sürecinin kilitli klasörüne yaşı ne olursa olsun dokunulmaz. Sahibi kilitten anlaşılamayan klasör (eski sürümün `stt-*` klasörleri) 24 saat sonra silinir.
+- Ses profili eklemesinin geçici klasörü (`voices\.tmp-kilit-*`) aynı kilit kuralına uyar: çökmede yarım kalan ses örneği sonraki açılışta veya eklemede hemen silinir. Eski sürümün `.tmp-*` klasörleri 1 saat sonra silinir. Temizlik tamamlanmış profillere dokunmaz.
 - Ses profilleri, transkriptler ve günlükler yerel veri olarak tutulur; içerik loglaması varsayılan kapalıdır.
 - Geçici dosya, profil ve çıktı işlemlerinde yol doğrulaması uygulanır.
 - İşlem zaman aşımı, kayıt uzunluğu ve kaynak sınırları bulunur; değerler Lab sonrası belirlenir.

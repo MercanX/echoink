@@ -1,16 +1,39 @@
 package voice
 
 import (
+	"bufio"
+	"fmt"
 	"math"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"echoink/internal/audio"
 	"echoink/internal/core"
 )
+
+const ownEnv = "ECHOINK_TEST_VOICE_OWNER" // değeri: profil klasörü
+
+// Test ikilisi, eklemesi süren başka bir Echoink süreci olarak da çalışır;
+// geçici klasörün yolunu yazıp bekler.
+func TestMain(m *testing.M) {
+	if home := os.Getenv(ownEnv); home != "" {
+		dir, _, err := (Store{Dir: home}).tempDir(core.NewID())
+		if err != nil {
+			os.Exit(1)
+		}
+		_ = os.WriteFile(filepath.Join(dir, sampleFile), []byte("ses"), 0o600)
+		_ = os.WriteFile(filepath.Join(dir, profileFile), []byte("{}"), 0o600)
+		fmt.Println(dir)
+		time.Sleep(time.Minute)
+		os.Exit(0)
+	}
+	os.Exit(m.Run())
+}
 
 // request yapay bir ton kullanır; kimsenin sesi değildir.
 func request(t *testing.T, name string, seconds int) AddRequest {
@@ -97,6 +120,94 @@ func TestLongSampleIsRejected(t *testing.T) {
 	}
 }
 
+// Kilidi gerçekten başka bir süreç tutar; süreç öldürülünce ekleme sahipsiz kalır.
+func TestCleanTempRespectsOtherProcess(t *testing.T) {
+	s := Store{Dir: filepath.Join(t.TempDir(), "sesler [ğ]")}
+	done, err := s.Add(request(t, "Tamam", 6))
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-48 * time.Hour)
+	if err := os.Chtimes(filepath.Join(s.Dir, done.ID), old, old); err != nil {
+		t.Fatal(err)
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(exe)
+	cmd.Env = append(os.Environ(), ownEnv+"="+s.Dir)
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	kill := sync.OnceFunc(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
+	defer kill()
+	line, err := bufio.NewReader(out).ReadString('\n')
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := strings.TrimSpace(line)
+	for _, path := range []string{filepath.Join(dir, sampleFile), filepath.Join(dir, profileFile), dir} {
+		if err := os.Chtimes(path, old, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.CleanTemp()
+	if !exists(filepath.Join(dir, sampleFile)) || !exists(filepath.Join(dir, profileFile)) {
+		t.Fatal("başka sürecin süren eklemesi silindi")
+	}
+	kill()
+	now := time.Now()
+	if err := os.Chtimes(dir, now, now); err != nil {
+		t.Fatal(err)
+	}
+	s.CleanTemp()
+	left, err := os.ReadDir(s.Dir)
+	if err != nil || len(left) != 1 || left[0].Name() != done.ID {
+		t.Errorf("kalan = %v, %v", left, err)
+	}
+	if _, err := s.Sample(done); err != nil {
+		t.Errorf("tamamlanmış profil bozuldu: %v", err)
+	}
+}
+
+// Gerçek eklemeler sürerken durmadan temizlik yapılır; hiçbiri zarar görmemeli.
+func TestCleanTempDuringAdds(t *testing.T) {
+	s := Store{Dir: filepath.Join(t.TempDir(), "sesler")}
+	stop, stopped := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(stopped)
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+				s.CleanTemp()
+			}
+		}
+	}()
+	r := request(t, "", 6)
+	for i := range 20 {
+		r.Name = fmt.Sprintf("Ses %d", i)
+		p, err := s.Add(r)
+		if err == nil {
+			_, err = s.Sample(p)
+		}
+		if err != nil {
+			t.Errorf("%s: %v", r.Name, err)
+		}
+	}
+	close(stop)
+	<-stopped
+	if left, _ := os.ReadDir(s.Dir); len(left) != 20 {
+		t.Errorf("klasörde %d kayıt var: %v", len(left), left)
+	}
+}
+
 func TestCleanTempRemovesOnlyAbandonedAdds(t *testing.T) {
 	s := Store{Dir: filepath.Join(t.TempDir(), "sesler ğ")}
 	old := time.Now().Add(-2 * tempAge)
@@ -117,6 +228,8 @@ func TestCleanTempRemovesOnlyAbandonedAdds(t *testing.T) {
 		{".tmp-4", "notlar.txt", true, true, false}, // create'in yazmadığı dosya
 		{".tmp-yedek", sampleFile, true, true, false},
 		{"0123", sampleFile, true, true, false},
+		{".tmp-kilit-1", sampleFile, false, false, true}, // yeni ama kilitsiz
+		{".tmp-kilit-2", "notlar.txt", true, true, false},
 	} {
 		file := filepath.Join(s.Dir, tc.dir, tc.file)
 		write(t, file, "ses")

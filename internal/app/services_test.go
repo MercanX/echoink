@@ -248,10 +248,13 @@ func TestModelStatusCodesAndSize(t *testing.T) {
 	}
 }
 
-// Kilitli klasörün korunması stt paketinde sınanır.
+// Kilitli klasörün korunması stt ve voice paketlerinde sınanır.
 func TestOpenRemovesAbandonedSpeech(t *testing.T) {
 	home := filepath.Join(t.TempDir(), "Veri ğ")
 	crashed, unknown := filepath.Join(home, "temp", "stt-kilit-1"), filepath.Join(home, "temp", "stt-1")
+	halfAdded, profile := filepath.Join(home, "voices", ".tmp-kilit-1"), filepath.Join(home, "voices", "1", "sample.wav")
+	put(t, filepath.Join(halfAdded, "sample.wav"), []byte("ses"))
+	put(t, profile, []byte("ses"))
 	put(t, filepath.Join(crashed, "input.wav"), []byte("ses"))
 	put(t, filepath.Join(unknown, "input.wav"), []byte("ses"))
 	a, err := OpenAt(home)
@@ -264,5 +267,11 @@ func TestOpenRemovesAbandonedSpeech(t *testing.T) {
 	}
 	if _, err := os.Stat(unknown); err != nil {
 		t.Errorf("sahibi bilinmeyen yeni klasör silindi: %v", err)
+	}
+	if _, err := os.Stat(halfAdded); !os.IsNotExist(err) {
+		t.Errorf("yarım eklemenin ses örneği kaldı: %v", err)
+	}
+	if _, err := os.Stat(profile); err != nil {
+		t.Errorf("profil klasörü silindi: %v", err)
 	}
 }
