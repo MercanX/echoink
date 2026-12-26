@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"echoink/internal/core"
@@ -56,23 +57,86 @@ func (s Store) WordsFile() string { return filepath.Join(s.Dir, "words.txt") }
 // dosya sessizce varsayılana çevrilmez.
 func (s Store) Load() (Settings, error) {
 	v := Default()
-	data, err := os.ReadFile(s.file())
+	data, err := core.ReadFile(s.file())
 	if errors.Is(err, fs.ErrNotExist) {
 		return v, nil
 	}
-	if err == nil {
-		err = json.Unmarshal(bytes.TrimPrefix(data, []byte("\xef\xbb\xbf")), &v)
+	if err != nil { // içerik bozuk olmayabilir; sıfırlama önerilmez
+		return Settings{}, core.Errorf(core.KindInput, "ayar dosyası açılamadı: %w", err)
 	}
+	err = json.Unmarshal(bytes.TrimPrefix(data, []byte("\xef\xbb\xbf")), &v)
 	if err == nil {
 		err = v.Validate()
 	}
 	if err != nil {
-		return Settings{}, core.Errorf(core.KindInput, "ayar dosyası okunamadı (%s): %w", s.file(), err)
+		return Settings{}, core.Errorf(core.KindInput, "ayar dosyası bozuk (%s): %w. Dosyayı düzeltin veya 'echoink settings reset' ile varsayılana dönün", s.file(), err)
 	}
 	return v, nil
 }
 
-// Save ayarları denetler ve yazar.
+// lockWait kısa süren bir ayar yazmasını beklemeye yeter.
+const lockWait = 5 * time.Second
+
+func (s Store) lock() (func(), error) {
+	if err := os.MkdirAll(s.Dir, 0o700); err != nil {
+		return nil, core.Errorf(core.KindInternal, "ayar klasörü oluşturulamadı: %w", err)
+	}
+	return core.LockFile(filepath.Join(s.Dir, "settings.lock"), lockWait)
+}
+
+// Update güncel ayarları okur, fn ile değiştirir ve kaydeder; araya başka bir
+// Update veya Reset giremez, başka süreçteki de. Dosya bozuksa veya fn hata
+// dönerse hiçbir şey yazılmaz. fn iki kez çağrılır: önce kilitsiz denenir, böylece
+// başarısız değişiklik klasör oluşturmaz; bu yüzden yan etkisi olmamalıdır.
+func (s Store) Update(fn func(*Settings) error) (Settings, error) {
+	change := func() (Settings, error) {
+		v, err := s.Load()
+		if err == nil {
+			err = fn(&v)
+		}
+		if err == nil {
+			err = v.Validate()
+		}
+		return v, err
+	}
+	if _, err := change(); err != nil {
+		return Settings{}, err
+	}
+	unlock, err := s.lock()
+	if err != nil {
+		return Settings{}, err
+	}
+	defer unlock()
+	v, err := change()
+	if err == nil {
+		err = s.Save(v)
+	}
+	if err != nil {
+		return Settings{}, err
+	}
+	return v, nil
+}
+
+// Reset varsayılan ayarları yazar. Eski dosya silinmez, yedeğe taşınır; backup
+// yedeğin yoludur, dosya yoksa boştur.
+func (s Store) Reset() (v Settings, backup string, err error) {
+	unlock, err := s.lock()
+	if err != nil {
+		return Settings{}, "", err
+	}
+	defer unlock()
+	backup = filepath.Join(s.Dir, "settings-"+core.NewID()+".bak")
+	if err := core.Rename(s.file(), backup); errors.Is(err, fs.ErrNotExist) {
+		backup = ""
+	} else if err != nil {
+		return Settings{}, "", core.Errorf(core.KindInternal, "eski ayar dosyası yedeklenemedi: %w", err)
+	}
+	v = Default()
+	return v, backup, s.Save(v)
+}
+
+// Save ayarları denetler ve var olan dosyaya bakmadan yazar; değişiklik için
+// Update kullanılır.
 func (s Store) Save(v Settings) error {
 	if err := v.Validate(); err != nil {
 		return err
@@ -96,7 +160,7 @@ func (s Store) write(path string, data []byte) error {
 
 // Words kelime listesini okur; dosya yoksa liste boştur.
 func (s Store) Words() ([]string, error) {
-	data, err := os.ReadFile(s.WordsFile())
+	data, err := core.ReadFile(s.WordsFile())
 	if errors.Is(err, fs.ErrNotExist) {
 		return []string{}, nil
 	}

@@ -29,9 +29,16 @@ type Chatterbox struct {
 	CancelGrace  time.Duration // bu sürede iptale uymayan worker sonlandırılır
 
 	turn   chan struct{} // tek seferde bir işlem
-	mu     sync.Mutex    // w ve device
+	mu     sync.Mutex    // op, w ve device
+	op     *operation    // sırayı tutan işlem
 	w      *worker
 	device string // yüklü aygıt; model yüklü değilse boş
+}
+
+// operation süren işlemdir; Close onu worker henüz başlamamışken de kesebilir.
+type operation struct {
+	cancel context.CancelFunc
+	done   chan struct{}
 }
 
 var _ Engine = (*Chatterbox)(nil)
@@ -130,8 +137,9 @@ func (c *Chatterbox) Health(ctx context.Context) Health {
 	if err == nil {
 		select {
 		case c.turn <- struct{}{}:
+			ctx, end := c.begin(ctx)
 			err = c.ping(ctx)
-			<-c.turn
+			end()
 		default:
 			h.Detail = "motor şu anda çalışıyor"
 		}
@@ -144,15 +152,21 @@ func (c *Chatterbox) Health(ctx context.Context) Health {
 	return h
 }
 
+// ping worker'a sağlık sorgusu gönderir. Çağıranın iptali worker'ı ve yüklü
+// modeli bırakır; yalnız kendi süresi içinde yanıt vermeyen worker sonlandırılır.
 func (c *Chatterbox) ping(ctx context.Context) error {
 	w, err := c.start(ctx)
 	if err != nil {
 		return err
 	}
-	ctx, stop := context.WithTimeout(ctx, c.StartTimeout)
+	limit, stop := context.WithTimeout(ctx, c.StartTimeout)
 	defer stop()
-	data, err := w.call(ctx, map[string]any{"op": "health"}, nil, 0)
+	data, err := w.call(limit, map[string]any{"op": "health"}, nil, leaveRunning)
 	if err != nil {
+		if limit.Err() != nil && ctx.Err() == nil {
+			w.proc.Kill()
+			<-w.proc.Done()
+		}
 		return err
 	}
 	var r struct {
@@ -180,13 +194,31 @@ func (c *Chatterbox) acquire(ctx context.Context) error {
 	}
 }
 
+// begin sırayı almış işlemi Close'un kesebilmesi için kaydeder; end sırayı bırakır.
+func (c *Chatterbox) begin(ctx context.Context) (_ context.Context, end func()) {
+	ctx, cancel := context.WithCancel(ctx)
+	op := &operation{cancel: cancel, done: make(chan struct{})}
+	c.mu.Lock()
+	c.op = op
+	c.mu.Unlock()
+	return ctx, func() {
+		cancel()
+		c.mu.Lock()
+		c.op = nil
+		c.mu.Unlock()
+		<-c.turn
+		close(op.done)
+	}
+}
+
 // Load modeli yükler. Worker yüklemeyi iptal edemediği için iptal ve zaman
 // aşımında süreç sonlandırılır.
 func (c *Chatterbox) Load(ctx context.Context, device string) error {
 	if err := c.acquire(ctx); err != nil {
 		return err
 	}
-	defer func() { <-c.turn }()
+	ctx, end := c.begin(ctx)
+	defer end()
 	_, err := c.load(ctx, device)
 	return err
 }
@@ -236,7 +268,8 @@ func (c *Chatterbox) Synthesize(ctx context.Context, req Request) (*Result, erro
 	if err := c.acquire(ctx); err != nil {
 		return nil, err
 	}
-	defer func() { <-c.turn }()
+	ctx, end := c.begin(ctx)
+	defer end()
 	w, err := c.load(ctx, req.Device)
 	if err != nil {
 		return nil, err
@@ -286,13 +319,20 @@ func DefaultTimeout(device string) time.Duration {
 
 func seconds(v float64) time.Duration { return time.Duration(v * float64(time.Second)) }
 
-// Close süren işi keser ve worker'ı kapatır. Sonraki istek yeniden başlatır.
+// Close süren işi keser, worker'ı kapatır ve işin bitmesini bekler; kesilen iş
+// KindCanceled döner. Sonraki istek worker'ı yeniden başlatır.
 func (c *Chatterbox) Close() error {
 	c.mu.Lock()
-	w := c.w
+	w, op := c.w, c.op
+	if op != nil {
+		op.cancel()
+	}
 	c.mu.Unlock()
 	if w != nil {
 		c.stop(w)
+	}
+	if op != nil {
+		<-op.done
 	}
 	return nil
 }
@@ -350,13 +390,15 @@ func (c *Chatterbox) start(ctx context.Context) (*worker, error) {
 	defer stop()
 	select {
 	case version := <-w.ready:
-		if version == protocolVersion {
+		if version == protocolVersion && ctx.Err() == nil {
 			return w, nil
 		}
 		err = core.Errorf(core.KindNotReady, "Chatterbox worker'ı farklı protokol kullanıyor (%d, beklenen %d)", version, protocolVersion)
 	case <-w.proc.Done():
 		err = w.crashed()
 	case <-ctx.Done():
+	}
+	if ctx.Err() != nil {
 		err = core.ContextError(ctx)
 	}
 	w.proc.Kill()
@@ -480,8 +522,12 @@ func knownKind(k core.Kind) core.Kind {
 	return core.KindEngine
 }
 
+// leaveRunning, ctx bitince worker'ın çalışır bırakılmasını isteyen grace değeridir.
+const leaveRunning time.Duration = -1
+
 // call isteği gönderir ve yanıtını bekler. ctx biterse grace süresince worker'ın
 // durması beklenir; grace 0 ise veya süre dolarsa süreç sonlandırılır.
+// leaveRunning verilirse beklenmez ve geç gelen yanıt yok sayılır.
 func (w *worker) call(ctx context.Context, msg map[string]any, progress func(int, int), grace time.Duration) ([]byte, error) {
 	p := &pending{reply: make(chan reply, 1), progress: progress}
 	w.mu.Lock()
@@ -497,17 +543,27 @@ func (w *worker) call(ctx context.Context, msg map[string]any, progress func(int
 	msg["id"] = id
 	w.send(msg)
 
+	// İptalden sonra gelen hata iptalin sonucudur; motor hatası diye bildirilmez.
+	result := func(r reply) ([]byte, error) {
+		if r.err != nil && ctx.Err() != nil {
+			return nil, core.ContextError(ctx)
+		}
+		return r.data, r.err
+	}
 	select {
 	case r := <-p.reply:
-		return r.data, r.err
+		return result(r)
 	case <-w.proc.Done():
 		select {
 		case r := <-p.reply: // yanıt verip kapandı
-			return r.data, r.err
+			return result(r)
 		default:
-			return nil, w.crashed()
+			return result(reply{err: w.crashed()})
 		}
 	case <-ctx.Done():
+	}
+	if grace == leaveRunning {
+		return nil, core.ContextError(ctx)
 	}
 	if grace > 0 {
 		w.send(map[string]any{"id": id + "-cancel", "op": "cancel", "target": id})

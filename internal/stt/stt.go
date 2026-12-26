@@ -4,6 +4,7 @@ package stt
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -42,20 +43,42 @@ const maxPromptChars = 600
 
 // WordPrompt kelime listesini başlangıç metnine çevirir. whisper-cli
 // argümanları sistem kod sayfasıyla okuduğundan ASCII dışı harf içeren kelimeler
-// bozulurdu; bunlar metne konmaz ve skipped ile bildirilir.
-func WordPrompt(words []string) (prompt string, skipped []string, err error) {
-	var use []string
+// bozulurdu; bunlar unsupported ile, uzunluk sınırına sığmayanlar overflow ile
+// bildirilir ve metne konmaz. Listenin başındaki kelimeler önceliklidir.
+func WordPrompt(words []string) (prompt string, unsupported, overflow []string) {
 	for _, w := range words {
-		if isASCII(w) {
-			use = append(use, w)
-		} else {
-			skipped = append(skipped, w)
+		next := w
+		if prompt != "" {
+			next = prompt + ", " + w
+		}
+		switch {
+		case !isASCII(w):
+			unsupported = append(unsupported, w)
+		case len(next) > maxPromptChars:
+			overflow = append(overflow, w)
+		default:
+			prompt = next
 		}
 	}
-	if prompt = strings.Join(use, ", "); len(prompt) > maxPromptChars {
-		return "", skipped, core.Errorf(core.KindInput, "kelime listesi çok uzun: %d karakter, en çok %d", len(prompt), maxPromptChars)
+	return prompt, unsupported, overflow
+}
+
+// WordWarnings WordPrompt'un atladığı kelimeleri kullanıcıya anlatır.
+func WordWarnings(unsupported, overflow []string) []string {
+	list := []string{}
+	add := func(reason string, words []string) {
+		if len(words) == 0 {
+			return
+		}
+		shown := strings.Join(words[:min(len(words), 10)], ", ")
+		if len(words) > 10 {
+			shown += ", …"
+		}
+		list = append(list, fmt.Sprintf("motora verilmeyen %d kelime (%s): %s", len(words), reason, shown))
 	}
-	return prompt, skipped, nil
+	add("yalnız İngilizce harf desteklenir", unsupported)
+	add(fmt.Sprintf("liste %d karakter sınırını aşıyor", maxPromptChars), overflow)
+	return list
 }
 
 func (r Request) validate() error {

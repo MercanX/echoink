@@ -10,6 +10,7 @@ package app
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -127,7 +128,20 @@ type App struct {
 	speech   *tts.Chatterbox
 	config   config.Store
 	voices   voice.Store
-	settings sync.Mutex // ayar okuma-değiştirme-yazma ve profil değişiklikleri
+	settings sync.Mutex // ayar okuma ve değiştirme
+	profiles sync.Mutex // profil ekleme, silme ve ad değiştirme; settings'ten önce alınır
+
+	// ctx Close'da biter; begin ile başlayan bütün uzun işler ona bağlıdır.
+	ctx    context.Context
+	cancel context.CancelFunc
+	life   sync.Mutex // closed ve work.Add
+	closed bool
+	work   sync.WaitGroup
+
+	speakMu  sync.Mutex
+	speaking map[*speaking]struct{} // kayıtlı profille süren veya bekleyen üretimler
+	removing string                 // silinmekte olan profilin kimliği
+
 	// STT işlemcide, TTS çoğunlukla ekran kartında çalışır; uzun bir ses üretimi
 	// dikteyi bekletmesin diye kuyrukları ayrıdır.
 	sttQueue, ttsQueue core.Queue
@@ -142,24 +156,50 @@ func Open() (*App, error) {
 	return OpenAt(home)
 }
 
-// OpenAt verilen veri klasörünü kullanır.
+// OpenAt verilen veri klasörünü kullanır. Çökmüş eski bir çalışmadan kalan geçici
+// ses dosyalarını siler.
 func OpenAt(home string) (*App, error) {
 	w, err := stt.NewWhisper(home)
 	if err != nil {
 		return nil, err
 	}
-	return &App{
-		home:    home,
-		whisper: w,
-		speech:  tts.NewChatterbox(home),
-		config:  config.Store{Dir: filepath.Join(home, "config")},
-		voices:  voice.Store{Dir: filepath.Join(home, "voices")},
-	}, nil
+	a := &App{
+		home:     home,
+		whisper:  w,
+		speech:   tts.NewChatterbox(home),
+		config:   config.Store{Dir: filepath.Join(home, "config")},
+		voices:   voice.Store{Dir: filepath.Join(home, "voices")},
+		speaking: map[*speaking]struct{}{},
+	}
+	a.ctx, a.cancel = context.WithCancel(context.Background())
+	a.whisper.CleanTemp()
+	a.voices.CleanTemp()
+	return a, nil
 }
 
-// Close süren ve bekleyen işleri iptal eder, motor süreçlerini kapatır ve
-// bitmelerini bekler. Sonrasında App kullanılamaz.
+// begin uzun bir işi başlatır: ctx App kapanınca da biter, Close end çağrılana
+// kadar bekler. Kapanmış App'te iş başlamaz.
+func (a *App) begin(ctx context.Context) (_ context.Context, end func(), err error) {
+	a.life.Lock()
+	defer a.life.Unlock()
+	if a.closed {
+		return nil, nil, core.Errorf(core.KindCanceled, "uygulama kapandı")
+	}
+	a.work.Add(1)
+	ctx, cancel := context.WithCancel(ctx)
+	stop := context.AfterFunc(a.ctx, cancel)
+	return ctx, func() { stop(); cancel(); a.work.Done() }, nil
+}
+
+// Close süren ve bekleyen işleri (çalan ses ve durum denetimleri dahil) iptal
+// eder, motor süreçlerini kapatır ve bitmelerini bekler. Sonrasında uzun süren
+// çağrılar KindCanceled döner. Yeniden çağrılabilir.
 func (a *App) Close() error {
+	a.life.Lock()
+	a.closed = true
+	a.life.Unlock()
+	a.cancel()
+	a.work.Wait()
 	var wg sync.WaitGroup
 	for _, q := range []*core.Queue{&a.sttQueue, &a.ttsQueue} {
 		wg.Add(1)
@@ -179,11 +219,37 @@ func (a *App) Settings() (Settings, error) {
 	return a.config.Load()
 }
 
-// SaveSettings ayarları denetler ve kaydeder. TTS aygıtı değiştiyse sonraki
-// ses üretimi modeli yeni aygıta yükler.
+// SaveSettings bütün ayarları denetler ve kaydeder. TTS aygıtı değiştiyse
+// sonraki ses üretimi modeli yeni aygıta yükler. Bozuk ayar dosyasını ezmez, hata
+// döner (bkz. ResetSettings). Yalnız bazı alanlar değişecekse UpdateSettings
+// kullanılır; yoksa arada yapılan başka değişiklik ezilir.
 func (a *App) SaveSettings(s Settings) error {
+	_, err := a.UpdateSettings(func(v *Settings) { *v = s })
+	return err
+}
+
+// UpdateSettings güncel ayarları fn ile değiştirir, denetler ve kaydeder; araya
+// başka bir değişiklik giremez, başka süreçteki de. fn birden çok kez
+// çağrılabilir; yalnız verilen ayarı değiştirmeli ve App metodu çağırmamalıdır.
+func (a *App) UpdateSettings(fn func(*Settings)) (Settings, error) {
 	a.settings.Lock()
 	defer a.settings.Unlock()
+	return a.config.Update(func(s *Settings) error {
+		fn(s)
+		return a.checkSettings(*s)
+	})
+}
+
+// ResetSettings ayarları varsayılana döndürür; bozuk dosyayı onarmanın yoludur ve
+// yalnız kullanıcı açıkça isteyince çağrılır. Eski dosya backup yoluna taşınır;
+// dosya yoksa backup boştur. Kelime listesine ve profillere dokunmaz.
+func (a *App) ResetSettings() (s Settings, backup string, err error) {
+	a.settings.Lock()
+	defer a.settings.Unlock()
+	return a.config.Reset()
+}
+
+func (a *App) checkSettings(s Settings) error {
 	if !slices.ContainsFunc(a.whisper.Manifest.Models.Files, func(m stt.Model) bool { return m.Name == s.STTModel }) {
 		return core.Errorf(core.KindUsage, "bilinmeyen STT modeli %q", s.STTModel)
 	}
@@ -192,7 +258,7 @@ func (a *App) SaveSettings(s Settings) error {
 			return err
 		}
 	}
-	return a.config.Save(s)
+	return nil
 }
 
 // Words teknik kelime listesidir; motora ipucu olarak verilir.
@@ -208,6 +274,11 @@ func (a *App) WordsFile() string { return a.config.WordsFile() }
 // CheckSTT dil, model, motor ve kelime listesini denetler; req.Audio'ya bakmaz.
 // Kullanıcı boşuna konuşmasın diye kayıttan önce çağrılır.
 func (a *App) CheckSTT(ctx context.Context, req STTRequest) error {
+	ctx, end, err := a.begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer end()
 	r, _, err := a.sttRequest(req)
 	if err != nil {
 		return err
@@ -223,6 +294,11 @@ func (a *App) CheckSTT(ctx context.Context, req STTRequest) error {
 
 // Transcribe sesi yazıya çevirir. Mikrofonu açmaz.
 func (a *App) Transcribe(ctx context.Context, req STTRequest) (*STTResult, error) {
+	ctx, end, err := a.begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer end()
 	r, out, err := a.sttRequest(req)
 	if err != nil {
 		return nil, err
@@ -265,21 +341,23 @@ func (a *App) sttRequest(req STTRequest) (stt.Request, *STTResult, error) {
 		if err != nil {
 			return r, nil, err
 		}
-		var skipped []string
-		if r.Prompt, skipped, err = stt.WordPrompt(words); err != nil {
-			return r, nil, err
-		}
-		if len(skipped) > 0 {
-			out.Warnings = append(out.Warnings, "motora verilemeyen kelimeler (yalnız İngilizce harf desteklenir): "+strings.Join(skipped, ", "))
-		}
+		var unsupported, overflow []string
+		r.Prompt, unsupported, overflow = stt.WordPrompt(words)
+		out.Warnings = append(out.Warnings, stt.WordWarnings(unsupported, overflow)...)
 	}
 	return r, out, nil
 }
 
 // Speak metni WAV dosyasına seslendirir. Model bir kez yüklenir ve App kapanana,
 // aygıt değişene veya UnloadSpeech çağrılana kadar bellekte kalır. "cuda"
-// kullanılamıyorsa hata döner; CPU'ya kendiliğinden geçilmez.
-func (a *App) Speak(ctx context.Context, req TTSRequest) (*TTSResult, error) {
+// kullanılamıyorsa hata döner; CPU'ya kendiliğinden geçilmez. Üretim bitmeden
+// profil silinir, UnloadSpeech veya Close çağrılırsa KindCanceled döner.
+func (a *App) Speak(ctx context.Context, req TTSRequest) (_ *TTSResult, failure error) {
+	ctx, end, err := a.begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer end()
 	s, err := a.Settings()
 	if err != nil {
 		return nil, err
@@ -295,6 +373,14 @@ func (a *App) Speak(ctx context.Context, req TTSRequest) (*TTSResult, error) {
 		if err != nil {
 			return nil, err
 		}
+		// Örnekten önce kaydedilir: bu noktadan sonraki silme üretimi keser,
+		// önceki silmede örnek bulunamaz.
+		tracked, finish, err := a.track(ctx, p.ID)
+		if err != nil {
+			return nil, err
+		}
+		ctx = tracked
+		defer func() { failure = finish(failure, r.Output) }()
 		if r.VoiceRef, err = a.voices.Sample(p); err != nil {
 			return nil, err
 		}
@@ -325,10 +411,7 @@ func (a *App) Speak(ctx context.Context, req TTSRequest) (*TTSResult, error) {
 	report(Progress{Stage: StageQueued})
 	job, err := a.ttsQueue.Submit(ctx, "tts", 0, func(ctx context.Context) error {
 		report(Progress{Stage: StageLoading})
-		if err := a.speech.Load(ctx, r.Device); err != nil {
-			return err
-		}
-		res, err := a.speech.Synthesize(ctx, r)
+		res, err := a.speech.Synthesize(ctx, r) // gerekiyorsa modeli de yükler
 		if err == nil {
 			out.Output, out.Audio, out.Elapsed, out.Chunks = res.Output, res.AudioDuration, res.Elapsed, res.Chunks
 		}
@@ -343,13 +426,78 @@ func (a *App) Speak(ctx context.Context, req TTSRequest) (*TTSResult, error) {
 	return out, nil
 }
 
-// UnloadSpeech süren ses üretimini keser ve TTS sürecini kapatıp belleği
-// boşaltır; sonraki Speak modeli yeniden yükler.
+// speaking bir profili kullanan üretimdir.
+type speaking struct {
+	voice   string // profil kimliği
+	cancel  context.CancelFunc
+	done    chan struct{}
+	removed bool // profil üretim bitmeden silindi
+}
+
+// track üretimi profile bağlar. finish üretimin sonunda çağrılır: profil arada
+// silindiyse tamamlanan çıktıyı da siler ve iptal hatası verir.
+func (a *App) track(ctx context.Context, id string) (_ context.Context, finish func(err error, output string) error, err error) {
+	a.speakMu.Lock()
+	defer a.speakMu.Unlock()
+	if a.removing == id {
+		return nil, nil, core.Errorf(core.KindInput, "ses profili siliniyor")
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	job := &speaking{voice: id, cancel: cancel, done: make(chan struct{})}
+	a.speaking[job] = struct{}{}
+	return ctx, func(err error, output string) error {
+		cancel()
+		a.speakMu.Lock()
+		delete(a.speaking, job)
+		removed := job.removed
+		a.speakMu.Unlock()
+		if removed {
+			if err == nil {
+				_ = os.Remove(output)
+			}
+			err = core.Errorf(core.KindCanceled, "ses profili silindiği için üretim iptal edildi")
+		}
+		close(job.done)
+		return err
+	}, nil
+}
+
+// stopVoice profili kullanan üretimleri keser, bitmelerini bekler ve release
+// çağrılana kadar yenilerini engeller. a.profiles kilidiyle çağrılır.
+func (a *App) stopVoice(id string) (release func()) {
+	a.speakMu.Lock()
+	a.removing = id
+	var jobs []*speaking
+	for job := range a.speaking {
+		if job.voice == id {
+			job.removed = true
+			job.cancel()
+			jobs = append(jobs, job)
+		}
+	}
+	a.speakMu.Unlock()
+	for _, job := range jobs {
+		<-job.done
+	}
+	return func() {
+		a.speakMu.Lock()
+		a.removing = ""
+		a.speakMu.Unlock()
+	}
+}
+
+// UnloadSpeech süren ses üretimini keser (o Speak KindCanceled döner) ve TTS
+// sürecini kapatıp belleği boşaltır; sonraki Speak modeli yeniden yükler.
 func (a *App) UnloadSpeech() error { return a.speech.Close() }
 
 // Engines motorların durumunu denetler; TTS denetimi modeli yüklemez, bu yüzden
 // ekran kartının kullanılabildiğini göstermez.
 func (a *App) Engines(ctx context.Context) ([]EngineStatus, error) {
+	ctx, end, err := a.begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer end()
 	w, c := a.whisper.Health(ctx), a.speech.Health(ctx)
 	if ctx.Err() != nil {
 		return nil, core.ContextError(ctx)
@@ -363,6 +511,11 @@ func (a *App) Engines(ctx context.Context) ([]EngineStatus, error) {
 // Models modelleri denetler. STT modellerinin özeti hesaplanır, bu birkaç saniye
 // sürebilir; TTS modelinin burada yalnız dosya boyutlarına bakılır.
 func (a *App) Models(ctx context.Context) ([]ModelStatus, error) {
+	ctx, end, err := a.begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer end()
 	s, err := a.Settings()
 	if err != nil {
 		return nil, err
@@ -391,44 +544,80 @@ func (a *App) Voices() ([]Voice, error) { return a.voices.List() }
 
 // AddVoice örneği veri klasörüne kopyalar. Consent doğru değilse eklemez.
 func (a *App) AddVoice(v NewVoice) (Voice, error) {
-	a.settings.Lock()
-	defer a.settings.Unlock()
+	a.profiles.Lock()
+	defer a.profiles.Unlock()
 	return a.voices.Add(v)
 }
 
-// RenameVoice profili yeniden adlandırır; ayarda seçiliyse ayarı da günceller.
+// RenameVoice, RenameVoiceWithWarnings gibidir ama uyarıları vermez.
 func (a *App) RenameVoice(from, to string) (Voice, error) {
-	a.settings.Lock()
-	defer a.settings.Unlock()
+	p, _, err := a.RenameVoiceWithWarnings(from, to)
+	return p, err
+}
+
+// RenameVoiceWithWarnings profili yeniden adlandırır; ayarda seçiliyse ayarı da
+// günceller. Ad değişti ama ayar güncellenemediyse hata değil uyarı döner.
+func (a *App) RenameVoiceWithWarnings(from, to string) (Voice, []string, error) {
+	a.profiles.Lock()
+	defer a.profiles.Unlock()
 	p, err := a.voices.Rename(from, to)
 	if err != nil {
-		return p, err
+		return p, nil, err
 	}
-	return p, a.replaceVoice(from, p.Name)
+	return p, a.replaceVoice(from, p.Name), nil
 }
 
-// RemoveVoice profili ve ses örneğini kalıcı olarak siler; ayarda seçiliyse
-// motorun kendi sesine dönülür.
+// RemoveVoice, RemoveVoiceWithWarnings gibidir ama uyarıları vermez.
 func (a *App) RemoveVoice(name string) error {
+	_, err := a.RemoveVoiceWithWarnings(name)
+	return err
+}
+
+// RemoveVoiceWithWarnings profili ve ses örneğini kalıcı olarak siler; ayarda
+// seçiliyse motorun kendi sesine dönülür. Önce bu App'te profili kullanan
+// üretimleri keser ve bitmelerini bekler. Daha önce tamamlanmış ses dosyalarına
+// dokunmaz. Profil silindi ama ayar güncellenemediyse hata değil uyarı döner.
+func (a *App) RemoveVoiceWithWarnings(name string) ([]string, error) {
+	a.profiles.Lock()
+	defer a.profiles.Unlock()
+	p, err := a.voices.Find(name)
+	if err != nil {
+		return nil, err
+	}
+	defer a.stopVoice(p.ID)()
+	if err := a.voices.Remove(name); err != nil {
+		return nil, err
+	}
+	return a.replaceVoice(name, ""), nil
+}
+
+// replaceVoice ayarda from seçiliyse to yapar. Profil işlemi bu sırada zaten
+// yapılmıştır; bu yüzden sorun uyarı olarak döner. Uyarı yoksa liste boştur.
+func (a *App) replaceVoice(from, to string) []string {
 	a.settings.Lock()
 	defer a.settings.Unlock()
-	if err := a.voices.Remove(name); err != nil {
-		return err
-	}
-	return a.replaceVoice(name, "")
-}
-
-func (a *App) replaceVoice(from, to string) error {
 	s, err := a.config.Load()
-	if err != nil || !strings.EqualFold(s.Voice, from) {
-		return err
+	if err == nil && strings.EqualFold(s.Voice, from) {
+		_, err = a.config.Update(func(s *Settings) error {
+			if strings.EqualFold(s.Voice, from) {
+				s.Voice = to
+			}
+			return nil
+		})
 	}
-	s.Voice = to
-	return a.config.Save(s)
+	if err != nil {
+		return []string{"profil işlemi yapıldı ama ayardaki profil seçimi güncellenemedi: " + err.Error()}
+	}
+	return []string{}
 }
 
 // PlayVoice profilin örneğini çalar; ctx iptali sesi keser.
 func (a *App) PlayVoice(ctx context.Context, name string) error {
+	ctx, end, err := a.begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer end()
 	p, err := a.voices.Get(name)
 	if err != nil {
 		return err
@@ -441,7 +630,14 @@ func (a *App) PlayVoice(ctx context.Context, name string) error {
 }
 
 // PlayFile bir WAV dosyasını, ör. üretilen sesi çalar.
-func (a *App) PlayFile(ctx context.Context, path string) error { return audio.Play(ctx, path) }
+func (a *App) PlayFile(ctx context.Context, path string) error {
+	ctx, end, err := a.begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer end()
+	return audio.Play(ctx, path)
+}
 
 func orDefault(v, def string) string {
 	if v == "" {

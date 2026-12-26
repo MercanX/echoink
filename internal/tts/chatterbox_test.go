@@ -40,6 +40,7 @@ func fakeWorker(mode string) {
 		os.Exit(3)
 	case "protocol":
 		say(map[string]any{"event": "ready", "protocol": 2})
+	case "start-hang": // hazır olduğunu hiç bildirmez
 	default:
 		say(map[string]any{"event": "ready", "protocol": 1})
 	}
@@ -54,6 +55,9 @@ func fakeWorker(mode string) {
 		id := m["id"]
 		switch m["op"] {
 		case "health":
+			if mode == "health-hang" {
+				continue
+			}
 			say(map[string]any{"id": id, "ok": true, "ready": true})
 		case "load":
 			switch {
@@ -240,6 +244,69 @@ func TestLoadFailures(t *testing.T) {
 	write(t, filepath.Join(c.Models, "abc", "m.bin"), []byte("mod"))
 	if h := c.Health(context.Background()); h.Ready || !strings.Contains(h.Detail, "m.bin") {
 		t.Errorf("yarım model: %+v", h)
+	}
+}
+
+func TestCanceledHealthKeepsLoadedWorker(t *testing.T) {
+	c, r := setup(t, "health-hang")
+	if err := c.Load(context.Background(), DeviceCUDA); err != nil {
+		t.Fatal(err)
+	}
+	w := c.w
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	if h := c.Health(ctx); h.Ready {
+		t.Errorf("yanıt yokken hazır: %+v", h)
+	}
+	if w.exited() {
+		t.Fatal("iptal edilen sağlık sorgusu yüklü modeli kapattı")
+	}
+	if _, err := c.Synthesize(context.Background(), r); err != nil || c.w != w {
+		t.Errorf("aynı worker kullanılamadı: %v", err)
+	}
+}
+
+func TestCloseDuringStartAndLoadIsCancel(t *testing.T) {
+	for _, mode := range []string{"start-hang", "load-hang"} {
+		t.Run(mode, func(t *testing.T) {
+			c, _ := setup(t, mode)
+			done := make(chan error, 1)
+			go func() { done <- c.Load(context.Background(), DeviceCUDA) }()
+			current := func() (*worker, *operation) {
+				c.mu.Lock()
+				defer c.mu.Unlock()
+				return c.w, c.op
+			}
+			var w *worker
+			for end := time.Now().Add(20 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+				var op *operation
+				if w, op = current(); op != nil && (mode == "start-hang" || w != nil) {
+					break
+				}
+				if time.Now().After(end) {
+					t.Fatal("yükleme başlamadı")
+				}
+			}
+			time.Sleep(200 * time.Millisecond) // süreç açılmış ve bekliyor olsun
+			start := time.Now()
+			if err := c.Close(); err != nil {
+				t.Errorf("Close: %v", err)
+			}
+			select {
+			case err := <-done:
+				if core.KindOf(err) != core.KindCanceled {
+					t.Errorf("Load = %v", err)
+				}
+			case <-time.After(20 * time.Second):
+				t.Fatal("Close yüklemeyi kesmedi")
+			}
+			if d := time.Since(start); d > 15*time.Second {
+				t.Errorf("Close %v sürdü", d)
+			}
+			if now, _ := current(); now != nil && !now.exited() || w != nil && !w.exited() {
+				t.Error("Close sonrası süreç kaldı")
+			}
+		})
 	}
 }
 

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"echoink/internal/audio"
 	"echoink/internal/core"
 	"echoink/internal/lab"
 )
@@ -119,6 +120,56 @@ func TestSettingsRoundTrip(t *testing.T) {
 	}
 	if v.Settings["stt_model"] != "tiny" || v.Settings["tts_device"] != "cpu" || v.Settings["language"] != "tr" || !strings.HasPrefix(v.Words, home) {
 		t.Errorf("ayarlar = %+v", v)
+	}
+}
+
+func TestBrokenSettingsWarnAndReset(t *testing.T) {
+	home := emptyHome(t)
+	sample := filepath.Join(t.TempDir(), "yapay ton.wav")
+	tone := make([]float32, 6*audio.SampleRate)
+	for i := range tone {
+		tone[i] = float32(i%100)/100 - 0.5
+	}
+	if err := os.WriteFile(sample, audio.EncodeWAV(audio.Clip{Samples: tone}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, errOut := run(t, "voice", "add", "--name", "Ses", "--sample", sample, "--consent"); code != 0 {
+		t.Fatalf("ekleme: %d %s", code, errOut)
+	}
+	file := filepath.Join(home, "config", "settings.json")
+	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, []byte("{bozuk"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errOut := run(t, "voice", "remove", "--name", "Ses", "--json")
+	var removed struct {
+		Removed  string   `json:"removed"`
+		Warnings []string `json:"warnings"`
+	}
+	if err := json.Unmarshal([]byte(out), &removed); err != nil || code != 0 || removed.Removed != "Ses" || len(removed.Warnings) != 1 || errOut == "" {
+		t.Errorf("silme: kod=%d %q %q %v", code, out, errOut, err)
+	}
+	if code, _, errOut := run(t, "settings", "set", "--lang", "fr"); code != 4 || !strings.Contains(errOut, "settings reset") {
+		t.Errorf("settings set: %d %q", code, errOut)
+	}
+	if b, _ := os.ReadFile(file); string(b) != "{bozuk" {
+		t.Errorf("bozuk dosya ezildi: %q", b)
+	}
+	code, out, _ = run(t, "settings", "reset", "--json")
+	var reset struct {
+		Settings map[string]string `json:"settings"`
+		Backup   string            `json:"backup"`
+	}
+	if err := json.Unmarshal([]byte(out), &reset); err != nil || code != 0 || reset.Settings["language"] != "tr" {
+		t.Errorf("settings reset: %d %q %v", code, out, err)
+	}
+	if b, _ := os.ReadFile(reset.Backup); string(b) != "{bozuk" {
+		t.Errorf("yedek = %q", b)
+	}
+	if code, _, errOut := run(t, "settings", "set", "--lang", "fr"); code != 0 {
+		t.Errorf("sıfırlama sonrası set: %d %q", code, errOut)
 	}
 }
 

@@ -66,6 +66,64 @@ func LoadWAV(path string) (Clip, []byte, error) {
 	return DecodeFrom(f)
 }
 
+// LoadWAVLimited, LoadWAV gibidir; sınırı aşan dosyayı belleğe almadan, dosya
+// boyutundan ve başlıktan anlayıp reddeder.
+func LoadWAVLimited(path string, maxSize int64, maxDuration time.Duration) (Clip, []byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return Clip{}, nil, core.Errorf(core.KindInput, "ses dosyası açılamadı: %w", err)
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil || !st.Mode().IsRegular() {
+		return Clip{}, nil, core.Errorf(core.KindInput, "ses dosyası normal bir dosya değil: %s", path)
+	}
+	if st.Size() > maxSize {
+		return Clip{}, nil, core.Errorf(core.KindInput, "ses dosyası %d MiB sınırını aşıyor", maxSize>>20)
+	}
+	if d := headerDuration(f, st.Size()); d > maxDuration.Seconds() {
+		return Clip{}, nil, core.Errorf(core.KindInput, "ses en çok %v olabilir (bu dosya %.1f sn)", maxDuration, d)
+	}
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		return Clip{}, nil, core.Errorf(core.KindInput, "ses dosyası okunamadı: %w", err)
+	}
+	return DecodeFrom(f)
+}
+
+// headerDuration süreyi saniye olarak yalnız bölüm başlıklarından hesaplar.
+// Bozuk başlıkta 0 döner; ayrıntılı hatayı DecodeWAV verir.
+func headerDuration(f io.ReadSeeker, fileSize int64) float64 {
+	le := binary.LittleEndian
+	var b [16]byte
+	if _, err := io.ReadFull(f, b[:12]); err != nil {
+		return 0
+	}
+	bytesPerSecond := 0.0
+	for pos := int64(12); ; {
+		if _, err := io.ReadFull(f, b[:8]); err != nil {
+			return 0
+		}
+		id, size := string(b[:4]), int64(le.Uint32(b[4:]))
+		pos += 8
+		if id == "data" {
+			if bytesPerSecond == 0 {
+				return 0
+			}
+			return float64(min(size, fileSize-pos)) / bytesPerSecond
+		}
+		if id == "fmt " {
+			if _, err := io.ReadFull(f, b[:16]); err != nil {
+				return 0
+			}
+			bytesPerSecond = float64(le.Uint16(b[2:])) * float64(le.Uint32(b[4:])) * float64(le.Uint16(b[14:])) / 8
+		}
+		pos += size + size%2
+		if _, err := f.Seek(pos, io.SeekStart); err != nil {
+			return 0
+		}
+	}
+}
+
 // DecodeFrom WAV'ı bir akıştan, ör. stdin'den okur; boyut sınırı uygulanır.
 func DecodeFrom(r io.Reader) (Clip, []byte, error) {
 	data, err := io.ReadAll(io.LimitReader(r, maxFileSize+1))

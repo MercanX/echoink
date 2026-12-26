@@ -28,6 +28,10 @@ const (
 	MinSample   = 5 * time.Second
 	MaxSample   = 2 * time.Minute
 	maxNameRune = 64
+	// maxSampleSize 2 dakikalık 192 kHz stereo 32 bit sese yeter.
+	maxSampleSize = 200 << 20
+	// tempAge geçen yarım ekleme, sahibi ölmüş sayılır; ekleme saniyeler sürer.
+	tempAge = time.Hour
 )
 
 const (
@@ -96,7 +100,7 @@ func (s Store) List() ([]Profile, error) {
 			continue
 		}
 		var p Profile
-		data, err := os.ReadFile(filepath.Join(s.Dir, e.Name(), profileFile))
+		data, err := core.ReadFile(filepath.Join(s.Dir, e.Name(), profileFile))
 		if err == nil {
 			err = json.Unmarshal(data, &p)
 		}
@@ -118,7 +122,8 @@ func (s Store) List() ([]Profile, error) {
 	return list, nil
 }
 
-func (s Store) find(name string) (Profile, error) {
+// Find profili adıyla bulur; bozuk kaydı da Problem dolu olarak döndürür.
+func (s Store) Find(name string) (Profile, error) {
 	list, err := s.List()
 	if err != nil {
 		return Profile{}, err
@@ -133,7 +138,7 @@ func (s Store) find(name string) (Profile, error) {
 
 // Get kullanılabilir profili adıyla bulur; büyük-küçük harf ayrımı yapmaz.
 func (s Store) Get(name string) (Profile, error) {
-	p, err := s.find(name)
+	p, err := s.Find(name)
 	if err == nil && p.Problem != "" {
 		err = core.Errorf(core.KindInput, "%s", p.Problem)
 	}
@@ -180,7 +185,7 @@ func (s Store) Add(r AddRequest) (Profile, error) {
 	if err := s.checkFree(r.Name, ""); err != nil {
 		return Profile{}, err
 	}
-	clip, data, err := audio.LoadWAV(r.Sample)
+	clip, data, err := audio.LoadWAVLimited(r.Sample, maxSampleSize, MaxSample)
 	if err != nil {
 		return Profile{}, err
 	}
@@ -207,6 +212,7 @@ func (s Store) create(p Profile, sample []byte) error {
 	if err := os.MkdirAll(s.Dir, 0o700); err != nil {
 		return err
 	}
+	s.CleanTemp()
 	tmp, err := os.MkdirTemp(s.Dir, tempPrefix)
 	if err != nil {
 		return err
@@ -219,6 +225,39 @@ func (s Store) create(p Profile, sample []byte) error {
 		return err
 	}
 	return os.Rename(tmp, filepath.Join(s.Dir, p.ID))
+}
+
+// CleanTemp süreç yarıda ölünce kalan geçici ekleme klasörlerini, içlerindeki ses
+// örneğiyle birlikte siler. Yeni olan (başka süreç ekliyor olabilir) veya create'in
+// yazmadığı bir şey içeren klasöre dokunmaz. Klasör oluşturmaz.
+func (s Store) CleanTemp() {
+	entries, _ := os.ReadDir(s.Dir)
+	for _, e := range entries {
+		digits, ok := strings.CutPrefix(e.Name(), tempPrefix)
+		if !ok || digits == "" || strings.Trim(digits, "0123456789") != "" || !e.IsDir() {
+			continue
+		}
+		dir := filepath.Join(s.Dir, e.Name())
+		files, err := os.ReadDir(dir)
+		if err != nil || !stale(e) || slices.ContainsFunc(files, func(f fs.DirEntry) bool { return !ownFile(f) || !stale(f) }) {
+			continue
+		}
+		for _, f := range files {
+			_ = os.Remove(filepath.Join(dir, f.Name()))
+		}
+		_ = os.Remove(dir) // boş değilse silinmez
+	}
+}
+
+func stale(e fs.DirEntry) bool {
+	st, err := e.Info()
+	return err == nil && time.Since(st.ModTime()) > tempAge
+}
+
+func ownFile(e fs.DirEntry) bool {
+	n := e.Name()
+	return e.Type().IsRegular() && (n == sampleFile || n == profileFile ||
+		strings.HasPrefix(n, ".echoink-") && strings.HasSuffix(n, ".tmp"))
 }
 
 func writeProfile(dir string, p Profile) error {
@@ -250,7 +289,7 @@ func (s Store) Rename(from, to string) (Profile, error) {
 
 // Remove profili ve ses örneğini kalıcı olarak siler; bozuk kayıt da silinebilir.
 func (s Store) Remove(name string) error {
-	p, err := s.find(name)
+	p, err := s.Find(name)
 	if err != nil {
 		return err
 	}

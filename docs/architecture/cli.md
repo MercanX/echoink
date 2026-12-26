@@ -18,6 +18,7 @@ echoink engines list
 echoink models list
 echoink settings show
 echoink settings set --lang tr --stt-model base --tts-device cuda --voice "Benim sesim"
+echoink settings reset
 echoink lab stt --file "kayıt.wav" --lang tr --reference "metin.txt" --words "kelimeler.txt" --json
 echoink lab tts --text "Merhaba dünya." --lang tr --device cuda --runs 2
 echoink lab export --format csv --output "deneyler.csv"
@@ -33,15 +34,17 @@ Bütün seçenekler: komutun sonuna `--help`. Hepsi `--json` kabul eder.
 |---|---|
 | `stt` | `text`, `language`, `segments`, `model`, `audio_ms`, `elapsed_ms`, `warnings` |
 | `tts` | `output`, `device`, `voice`, `language`, `chunks`, `audio_ms`, `elapsed_ms`, `warnings` |
-| `voice list` / `add`, `rename` / `play` / `remove` | `voices` / `voice` / `played` / `removed` |
+| `voice list` / `add`, `rename` / `play` / `remove` | `voices` / `voice` / `played` / `removed`; `rename` ve `remove` ayrıca `warnings` |
 | `engines list`, `models list` | `engines`, `models` |
-| `settings show`, `settings set` | `settings`, `words_file` |
+| `settings show`, `set`, `reset` | `settings`, `words_file`; `reset` ayrıca `backup` (eski dosya yoksa boş) |
 
 ### Davranış
 - Verilmeyen dil, model, aygıt ve ses `settings` değerlerinden gelir. `--voice -` motorun kendi sesidir.
 - `tts --output` zorunludur; dosya varsa üzerine yazılır. CUDA kullanılamazsa CPU'ya kendiliğinden geçilmez, hata döner.
 - `voice add` için `--consent` zorunludur; beyan metni ve zamanı profile kaydedilir. Örnek 5 sn - 2 dk WAV olmalıdır.
-- Kelime listesi `settings show` çıktısındaki dosyadır: satır başına bir kelime, `#` yorum. Motora ipucu olarak verilir; en çok 600 karakter kullanılır, ASCII dışı kelimeler atlanır ve uyarı yazılır. Doğruluğa etkisi NOT RUN. `stt --no-words` listeyi kapatır.
+- Kelime listesi `settings show` çıktısındaki dosyadır: satır başına bir kelime, `#` yorum. Motora ipucu olarak verilir; en çok 600 karakter kullanılır, sığmayan ve ASCII dışı kelimeler atlanır ve uyarı yazılır; işlem durmaz. Doğruluğa etkisi NOT RUN. `stt --no-words` listeyi kapatır.
+- Bozuk `settings.json` ezilmez: ayarı okuyan komutlar ve `settings set` 4 ile biter. `settings reset` dosyayı aynı klasörde `settings-<kimlik>.bak` adına taşıyıp varsayılanları yazar; kelime listesine ve profillere dokunmaz.
+- `voice rename` ve `voice remove` işlemi yapıp ayardaki seçimi güncelleyemezse 0 ile biter ve `warnings` yazar.
 - Yalnız `[Bell]` gibi köşeli ses etiketinden oluşan bölümler metne alınmaz; konuşmayla karışık bölüm olduğu gibi kalır.
 - `doctor` çıkış kodu yalnız STT'nin hazır olmasına bağlıdır; TTS durumu JSON'da `tts_ready` alanındadır.
 - `lab tts` metni değil uzunluğunu kaydeder; WAV'lar veri klasöründeki `output/lab-tts` altındadır.

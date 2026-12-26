@@ -181,17 +181,26 @@ func (w *Whisper) workDir() (string, error) {
 	if err := os.MkdirAll(w.TempDir, 0o700); err != nil {
 		return "", core.Errorf(core.KindInternal, "geçici klasör açılamadı: %w", err)
 	}
-	old, _ := filepath.Glob(filepath.Join(w.TempDir, workPrefix+"*"))
-	for _, p := range old {
-		if st, err := os.Stat(p); err == nil && time.Since(st.ModTime()) > 24*time.Hour {
-			_ = os.RemoveAll(p)
-		}
-	}
+	w.CleanTemp()
 	dir, err := os.MkdirTemp(w.TempDir, workPrefix)
 	if err != nil {
 		return "", core.Errorf(core.KindInternal, "geçici klasör açılamadı: %w", err)
 	}
 	return dir, nil
+}
+
+// CleanTemp çökme sonrası kalan, ses ve metin içerebilen çalışma klasörlerini
+// siler. Bir günden yeni klasör süren bir işin olabilir; ona dokunmaz.
+func (w *Whisper) CleanTemp() {
+	entries, _ := os.ReadDir(w.TempDir)
+	for _, e := range entries {
+		if !e.IsDir() || !strings.HasPrefix(e.Name(), workPrefix) {
+			continue
+		}
+		if st, err := e.Info(); err == nil && time.Since(st.ModTime()) > 24*time.Hour {
+			_ = os.RemoveAll(filepath.Join(w.TempDir, e.Name()))
+		}
+	}
 }
 
 // asciiPath modelin, çalışma klasörüne göre yalnız ASCII harf içeren yolunu

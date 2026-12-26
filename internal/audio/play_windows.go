@@ -3,7 +3,6 @@ package audio
 import (
 	"context"
 	"runtime"
-	"sync"
 	"time"
 	"unsafe"
 
@@ -12,7 +11,7 @@ import (
 
 var (
 	procPlaySound = winmm.NewProc("PlaySoundW")
-	playing       sync.Mutex // PlaySound süreç başına tek ses çalar
+	playing       = make(chan struct{}, 1) // PlaySound süreç başına tek ses çalar; sıra ctx ile bırakılabilir
 )
 
 const (
@@ -31,8 +30,11 @@ func Play(ctx context.Context, path string) error {
 	if len(clip.Samples) == 0 {
 		return core.Errorf(core.KindInput, "ses boş")
 	}
-	playing.Lock()
-	defer playing.Unlock()
+	select {
+	case playing <- struct{}{}:
+		defer func() { <-playing }()
+	case <-ctx.Done():
+	}
 	if ctx.Err() != nil {
 		return core.ContextError(ctx)
 	}

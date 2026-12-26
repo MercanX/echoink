@@ -49,7 +49,7 @@ Kullanım:
   echoink engines list
                       Motorların durumu
   echoink models list Modellerin durumu
-  echoink settings    Ayarlar: show, set
+  echoink settings    Ayarlar: show, set, reset
   echoink doctor      Ortamı, motorları ve modelleri denetler
   echoink lab stt     Konuşmayı yazıya çevirir ve ölçer
   echoink lab tts     Metni seslendirir ve ölçer
@@ -328,13 +328,9 @@ func (a *app) labSTT(ctx context.Context, args []string) error {
 		if err != nil {
 			return err
 		}
-		var skipped []string
-		if o.Prompt, skipped, err = stt.WordPrompt(list); err != nil {
-			return err
-		}
-		if len(skipped) > 0 {
-			a.warn([]string{"motora verilemeyen kelimeler (yalnız İngilizce harf desteklenir): " + strings.Join(skipped, ", ")})
-		}
+		var unsupported, overflow []string
+		o.Prompt, unsupported, overflow = stt.WordPrompt(list)
+		a.warn(stt.WordWarnings(unsupported, overflow))
 	}
 	if *rec {
 		o.Source = "microphone"

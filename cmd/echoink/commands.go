@@ -212,16 +212,19 @@ func (a *app) voice(ctx context.Context, args []string) error {
 		}
 		return a.result(map[string]any{"played": name}, "")
 	case "rename":
-		p, err := s.RenameVoice(name, to)
+		p, warnings, err := s.RenameVoiceWithWarnings(name, to)
 		if err != nil {
 			return err
 		}
-		return a.result(map[string]any{"voice": p}, "Yeni ad: "+p.Name+"\n")
+		a.warn(warnings)
+		return a.result(map[string]any{"voice": p, "warnings": warnings}, "Yeni ad: "+p.Name+"\n")
 	case "remove":
-		if err := s.RemoveVoice(name); err != nil {
+		warnings, err := s.RemoveVoiceWithWarnings(name)
+		if err != nil {
 			return err
 		}
-		return a.result(map[string]any{"removed": name}, "Silindi: "+name+"\n")
+		a.warn(warnings)
+		return a.result(map[string]any{"removed": name, "warnings": warnings}, "Silindi: "+name+"\n")
 	}
 	list, err := s.Voices()
 	if err != nil {
@@ -283,8 +286,8 @@ func (a *app) list(ctx context.Context, name string, args []string, get func(*se
 }
 
 func (a *app) settings(args []string) error {
-	if len(args) == 0 || args[0] != "show" && args[0] != "set" {
-		return core.Errorf(core.KindUsage, "settings için alt komut verin: show veya set")
+	if len(args) == 0 || args[0] != "show" && args[0] != "set" && args[0] != "reset" {
+		return core.Errorf(core.KindUsage, "settings için alt komut verin: show, set veya reset")
 	}
 	fs := flag.NewFlagSet("settings "+args[0], flag.ContinueOnError)
 	var lang, model, device, voice string
@@ -302,35 +305,45 @@ func (a *app) settings(args []string) error {
 		return err
 	}
 	defer s.Close()
-	v, err := s.Settings()
-	if err != nil {
-		return err
-	}
-	if args[0] == "set" {
+	var v service.Settings
+	result := map[string]any{"words_file": s.WordsFile()}
+	switch args[0] {
+	case "show":
+		v, err = s.Settings()
+	case "reset":
+		var backup string
+		if v, backup, err = s.ResetSettings(); backup != "" {
+			fmt.Fprintln(a.err, "Eski ayar dosyası:", backup)
+		}
+		result["backup"] = backup
+	case "set":
 		changed := false
-		fs.Visit(func(f *flag.Flag) {
-			changed = changed || f.Name != "json"
-			switch f.Name {
-			case "lang":
-				v.Language = lang
-			case "stt-model":
-				v.STTModel = model
-			case "tts-device":
-				v.TTSDevice = device
-			case "voice":
-				if v.Voice = voice; voice == service.BuiltinVoice {
-					v.Voice = ""
-				}
-			}
-		})
+		fs.Visit(func(f *flag.Flag) { changed = changed || f.Name != "json" })
 		if !changed {
 			return core.Errorf(core.KindUsage, "değiştirilecek en az bir ayar verin")
 		}
-		if err := s.SaveSettings(v); err != nil {
-			return err
-		}
+		v, err = s.UpdateSettings(func(v *service.Settings) {
+			fs.Visit(func(f *flag.Flag) {
+				switch f.Name {
+				case "lang":
+					v.Language = lang
+				case "stt-model":
+					v.STTModel = model
+				case "tts-device":
+					v.TTSDevice = device
+				case "voice":
+					if v.Voice = voice; voice == service.BuiltinVoice {
+						v.Voice = ""
+					}
+				}
+			})
+		})
 	}
-	return a.result(map[string]any{"settings": v, "words_file": s.WordsFile()}, table(
+	if err != nil {
+		return err
+	}
+	result["settings"] = v
+	return a.result(result, table(
 		"lang\t"+v.Language, "stt-model\t"+v.STTModel, "tts-device\t"+v.TTSDevice, "voice\t"+orNone(v.Voice), "kelime listesi\t"+s.WordsFile()))
 }
 

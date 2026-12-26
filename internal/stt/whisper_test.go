@@ -9,6 +9,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -211,11 +212,7 @@ func TestTranscribeReportsDifferentTexts(t *testing.T) {
 func TestSoundTagsAreDroppedButSpeechStays(t *testing.T) {
 	w := setup(t, "mixed")
 	req := request()
-	var skipped []string
-	var err error
-	if req.Prompt, skipped, err = WordPrompt([]string{"Python", "ışık", "GitHub"}); err != nil || len(skipped) != 1 {
-		t.Fatalf("ipucu %q, atlanan %q, %v", req.Prompt, skipped, err)
-	}
+	req.Prompt, _, _ = WordPrompt([]string{"Python", "ışık", "GitHub"})
 	res, err := w.Transcribe(context.Background(), req)
 	if err != nil {
 		t.Fatal(err)
@@ -223,8 +220,50 @@ func TestSoundTagsAreDroppedButSpeechStays(t *testing.T) {
 	if res.Transcript.Text != "[Not] listeyi aç, dizi[0]." {
 		t.Errorf("metin = %q", res.Transcript.Text)
 	}
-	if _, _, err := WordPrompt([]string{strings.Repeat("a", 601)}); core.KindOf(err) != core.KindInput {
-		t.Errorf("uzun liste: %v", err)
+}
+
+func TestWordPromptKeepsWhatFits(t *testing.T) {
+	long, big := strings.Repeat("a", 590), strings.Repeat("b", 601)
+	prompt, unsupported, overflow := WordPrompt([]string{"ışık", long, big, "Python", "GitHub", "Go"})
+	// 590 + ", " + "Python" = 598; "GitHub" ve "Go" artık sığmaz.
+	if prompt != long+", Python" || !slices.Equal(unsupported, []string{"ışık"}) || !slices.Equal(overflow, []string{big, "GitHub", "Go"}) {
+		t.Errorf("ipucu %q, desteklenmeyen %q, sığmayan %q", prompt, unsupported, overflow)
+	}
+	if w := WordWarnings(unsupported, overflow); len(w) != 2 || !strings.Contains(w[0], "ışık") || !strings.Contains(w[1], "GitHub") {
+		t.Errorf("uyarılar = %q", w)
+	}
+	if prompt, _, _ := WordPrompt([]string{strings.Repeat("c", 600)}); len(prompt) != 600 {
+		t.Errorf("sınırdaki kelime alınmadı: %d", len(prompt))
+	}
+	if w := WordWarnings(nil, nil); len(w) != 0 {
+		t.Errorf("boş uyarı = %q", w)
+	}
+}
+
+func TestCleanTempKeepsRecentAndForeignFolders(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "a [b] ğ") // [ ] kalıp sayılmamalı
+	w := &Whisper{TempDir: dir}
+	w.CleanTemp() // klasör yokken sorun çıkarmaz ve oluşturmaz
+	if _, err := os.Stat(dir); err == nil {
+		t.Fatal("klasör oluştu")
+	}
+	old := time.Now().Add(-25 * time.Hour)
+	for _, name := range []string{"stt-eski", "stt-yeni", "baska"} {
+		p := filepath.Join(dir, name)
+		if err := os.MkdirAll(p, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		write(t, filepath.Join(p, "input.wav"), []byte("x"))
+		if name != "stt-yeni" {
+			if err := os.Chtimes(p, old, old); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	w.CleanTemp()
+	left, _ := os.ReadDir(dir)
+	if len(left) != 2 || left[0].Name() != "baska" || left[1].Name() != "stt-yeni" {
+		t.Errorf("kalan = %v", left)
 	}
 }
 
