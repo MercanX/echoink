@@ -21,13 +21,13 @@ const (
 	CodeUntrusted  = "app_untrusted"
 	CodeVersion    = "app_version"
 	CodeUnsendable = "app_unsendable"
-	CodeBusy       = "app_busy"            // açık ama yanıt vermiyor
+	CodeBusy       = "app_busy"            // açık ama yanıt vermiyor; iş başlamadı
 	CodeLost       = "app_connection_lost" // iş gönderildikten sonra koptu
 )
 
-// NotSent işin uygulamaya hiç gönderilmediğini, yani başka yerde güvenle
+// NotSent işin uygulamada başlamadığını ve kendiliğinden başka yerde
 // çalıştırılabileceğini bildirir. Yanıt vermeyen uygulamada (CodeBusy) yanlıştır:
-// iş gönderilmemiştir ama modelin ikinci kez yüklenmesi kullanıcıya bırakılır.
+// iş başlamamıştır ama modelin ikinci kez yüklenmesi çağırana bırakılır.
 func NotSent(err error) bool {
 	switch core.CodeOf(err) {
 	case CodeNotRunning, CodeUntrusted, CodeVersion, CodeUnsendable:
@@ -39,12 +39,14 @@ func NotSent(err error) bool {
 // Client işleri açık uygulamaya yaptırır. Metotları app.App'tekilerle aynı
 // sonucu ve hataları verir; her çağrı ayrı bağlantı kurar.
 type Client struct {
-	// Connected nil değilse uygulama doğrulandıktan sonra, iş gönderilmeden önce
-	// çağrılır.
+	// Connected nil değilse uygulama doğrulanınca çağrılır. O ve ilerleme işlevi
+	// sırayla, ayrı bir goroutine'den ve metot dönmeden önce çağrılır; yavaş
+	// olmaları (ör. duraklatılmış konsol) bağlantıyı bekletmez.
 	Connected func()
 
-	name, user string
-	lim        limits
+	name string
+	id   identity
+	lim  limits
 }
 
 // NewClient home veri köküyle açılmış uygulamayı arar; henüz bağlanmaz.
@@ -53,7 +55,7 @@ func NewClient(home string) (*Client, error) {
 	if err != nil {
 		return nil, core.Errorf(core.KindInternal, "kullanıcı kimliği okunamadı: %w", err)
 	}
-	return &Client{name: pipeName(id, home), user: id.user, lim: defaultLimits}, nil
+	return &Client{name: pipeName(id, home), id: id, lim: defaultLimits}, nil
 }
 
 // Status uygulamanın motor durumunu verir.
@@ -91,6 +93,9 @@ func (c *Client) Speak(ctx context.Context, req app.TTSRequest) (*app.TTSResult,
 		if a.Output, err = filepath.Abs(a.Output); err != nil {
 			return nil, core.Errorf(core.KindInput, "çıktı yolu geçersiz: %w", err)
 		}
+		if !drivePath(a.Output) {
+			return nil, core.CodedErrorf(CodeUnsendable, core.KindInput, "ağ, aygıt veya özel çıktı yolu açık uygulamaya iletilmez")
+		}
 	}
 	r, err := c.call(ctx, request{Op: opSpeak, Speak: a}, nil, req.Progress)
 	if err == nil && r.Speech == nil {
@@ -111,9 +116,10 @@ func notAnswering() error {
 	return core.CodedErrorf(CodeBusy, core.KindTimeout, "açık uygulama yanıt vermiyor; uygulamayı kapatın veya komutu --local ile çalıştırın")
 }
 
-// call isteği gönderir ve son yanıtı bekler. pcm nil değilse istekten sonra gider.
+// call isteği gönderir ve son yanıtı bekler. pcm yalnız transcribe'da, sunucu
+// hazır olunca gider.
 func (c *Client) call(ctx context.Context, req request, pcm []byte, progress func(app.Progress)) (reply, error) {
-	req.Protocol = Protocol
+	req.Protocol, req.Audio = Protocol, len(pcm)
 	data, err := json.Marshal(req)
 	if err != nil {
 		return reply{}, core.Errorf(core.KindInternal, "istek hazırlanamadı: %w", err)
@@ -121,6 +127,14 @@ func (c *Client) call(ctx context.Context, req request, pcm []byte, progress fun
 	if len(data) > maxRequest || len(pcm) > maxAudio || !validText(req) {
 		return reply{}, core.CodedErrorf(CodeUnsendable, core.KindInput, "iş açık uygulamaya iletilemeyecek kadar büyük veya metni UTF-8 değil")
 	}
+	calls, called := make(chan func(), 64), make(chan struct{})
+	go func() {
+		defer close(called)
+		for f := range calls {
+			f()
+		}
+	}()
+	defer func() { close(calls); <-called }() // p kapandıktan sonra
 	p, err := c.connect(ctx)
 	if err != nil {
 		return reply{}, err
@@ -149,12 +163,11 @@ func (c *Client) call(ctx context.Context, req request, pcm []byte, progress fun
 		return reply{}, core.CodedErrorf(CodeVersion, core.KindNotReady, "açık uygulamanın bağlantı sürümü farklı (uygulama %d, komut %d)", server.Protocol, Protocol)
 	}
 	if c.Connected != nil {
-		c.Connected()
+		calls <- c.Connected
 	}
 
-	if err = writeFrame(within(c.lim.request), data); err == nil && pcm != nil {
-		err = writeFrame(within(c.lim.audio), pcm)
-	}
+	started := req.Op != opTranscribe // iş başlamış olabilir
+	err = writeFrame(within(c.lim.request), data)
 	for err == nil {
 		var r reply
 		if data, err = readFrame(within(c.lim.silence), maxReply); err != nil {
@@ -163,8 +176,16 @@ func (c *Client) call(ctx context.Context, req request, pcm []byte, progress fun
 		if err = json.Unmarshal(data, &r); err != nil {
 			break
 		}
+		if r.Ready && !started {
+			started = true
+			_, err = within(c.lim.audio).Write(pcm)
+			continue
+		}
 		if r.Progress != nil && progress != nil {
-			progress(*r.Progress)
+			select {
+			case calls <- func() { progress(*r.Progress) }:
+			default: // gösterilemeyen ilerleme okumayı bekletmesin
+			}
 		}
 		if r.Error != nil {
 			code := r.Error.Code
@@ -177,10 +198,15 @@ func (c *Client) call(ctx context.Context, req request, pcm []byte, progress fun
 			return r, nil
 		}
 	}
-	if ctx.Err() != nil {
+	switch {
+	case ctx.Err() != nil:
 		return reply{}, core.ContextError(ctx)
+	case started:
+		return reply{}, lost()
+	case err == errDeadline:
+		return reply{}, notAnswering()
 	}
-	return reply{}, lost()
+	return reply{}, notRunning()
 }
 
 // validText JSON'un bozuk UTF-8'i sessizce değiştirmesini önler.
@@ -204,7 +230,17 @@ func notRunning() error {
 	return core.CodedErrorf(CodeNotRunning, core.KindNotReady, "Echoink uygulaması açık değil")
 }
 
-// connect uygulamaya bağlanır ve aynı kullanıcıya ait olduğunu doğrular.
+// verify sunucuya içerik gönderilebileceğini denetler (bkz. trusted).
+func (c *Client) verify(p *pipe) bool {
+	server, err := p.server()
+	if err != nil {
+		return false
+	}
+	owner, label, err := p.object()
+	return err == nil && trusted(c.id, server, owner, label)
+}
+
+// connect uygulamaya bağlanır ve onu doğrular.
 func (c *Client) connect(ctx context.Context) (*pipe, error) {
 	for end := time.Now().Add(c.lim.connect); ; {
 		if ctx.Err() != nil {
@@ -213,9 +249,9 @@ func (c *Client) connect(ctx context.Context) (*pipe, error) {
 		p, err := openPipe(c.name)
 		switch {
 		case err == nil:
-			if user, err := p.serverUser(); err != nil || user != c.user {
+			if !c.verify(p) {
 				p.close()
-				return nil, core.CodedErrorf(CodeUntrusted, core.KindNotReady, "açık uygulamanın bu kullanıcıya ait olduğu doğrulanamadı")
+				return nil, core.CodedErrorf(CodeUntrusted, core.KindNotReady, "açık uygulamanın bu kullanıcıya ait olduğu ve yetkisinin bu komuttan düşük olmadığı doğrulanamadı")
 			}
 			return p, nil
 		case err == errPipeBusy && time.Now().Before(end):

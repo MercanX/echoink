@@ -1,6 +1,6 @@
 # Windows masaüstü uygulaması
 
-Durum: kod derleniyor, mantık testleri ve gizli pencere testi geçiyor. Gerçek kısayol, tepsi, mikrofon, pano ve başka uygulamaya aktarım **NOT RUN**.
+Durum: kod derleniyor, testler geçiyor. Kısayol, mikrofonla dikte, seslendirme, Not Defteri'ne yapıştırma, ekran kilidi ve uyku 2026-12-26'da gerçek kullanımda çalıştı; denenmeyenler [son oturumdadır](../session-last.md).
 
 ## Derleme ve başlatma
 ```powershell
@@ -36,7 +36,17 @@ Kayıt göstergesi ana pencereden bağımsızdır; pencere küçültülmüşken 
 - Kaydedilen ses yazıya çevrilmez ve aktarılmaz. Yazıya çevirme sürüyorsa o da iptal edilir. Metin hedefe yazılırken kesilirse tam metin önizlemede kalır.
 - Durma nedeni pencerede yazar ve kullanıcı dönünce görünür.
 - Windows'un oturum bildirimi alınamazsa bir kez uyarı gösterilir ve her kayıtta yeniden denenir; bu durumda kilit kaydı durdurmaz.
-- Gerçek kilit, uyku ve uzak oturumla NOT RUN; testler pencereye taklit ileti verir.
+- Gerçek kilit ve uykuda kaydın durduğu ve iletinin göründüğü denendi (2026-12-26). Uzak oturum ve kullanıcı değişimi NOT RUN; testler pencereye taklit ileti verir.
+
+## CLI bağlantısı
+Uygulama hazır olunca CLI'nın iş iletebileceği sunucuyu (`internal/ipc`) başlatır. Komutun davranışı [CLI](cli.md#açık-uygulamaya-iletme), sınırlar [güvenlik](security.md) belgesindedir.
+
+- Gelen işin metni ve ilerlemesi yalnız komuta döner; pencerede gösterilmez, panoya veya başka uygulamaya aktarılmaz, günlüğe yazılmaz.
+- Pencerenin ve CLI'nın yazıya çevirme işleri aynı sırada bekler (`dictation.line`). `App` kendi kuyruğunda beklendiğini bildirmediği için sıra masaüstünde de tutulur; böylece bekleyen dikte "Önceki yazıya çevirme işi bekleniyor…" der. Beklerken iptal edilen dikte, süren CLI işini kesmez.
+- Seslendirme `App`'in kuyruğunda bekler; bekleme pencerede görünür.
+- Sunucu açılamazsa uyarı gösterilir, uygulama iletmesiz çalışır.
+- İkinci kez açılan uygulama sunucuya gelmeden kapanır.
+- Gerçek uygulama ve motorla NOT RUN; testler gerçek boru ve taklit servis kullanır.
 
 ## Model kurma
 - "Modeller" sayfası modelleri ve kurulu olup olmadıklarını gösterir. İndirme yalnız "İndir ve kur" veya "Yeniden dene" düğmesiyle başlar; internet kullanılacağı düğmenin yanında yazar.
@@ -84,7 +94,7 @@ Dil, STT modeli, mikrofon, iş parçacığı sayısı, ses aygıtı ve varsayıl
 Açılışta başlatma yalnız kullanıcı seçerse `HKCU\...\Run` altına "Echoink" değeri yazar. Değer o anki exe yolunu tutar; exe taşınırsa ayar kapatılıp yeniden açılmalıdır.
 
 ## Kapanış
-Pencereyi kapatmak uygulamayı tepside bırakır. Tepsiden çıkış süren kayıt, model indirme ve ses üretimi dahil bütün işleri iptal eder, `App.Close` ile uygulamanın başlattığı motorları kapatır ve bunlar bitince sonlanır. Tepsiden çıkışta ve Windows oturumu kapanırken en çok 4 saniye beklenir (geçici seçim, ölçüme dayanmaz); takılan iş uygulamayı açık tutmaz. Süre dolarsa motor süreçlerini Windows Job Object kapatır, ama panonun geri yüklenmesi yarım kalabilir.
+Pencereyi kapatmak uygulamayı tepside bırakır. Tepsiden çıkış süren kayıt, model indirme ve ses üretimi dahil bütün işleri iptal eder, önce CLI bağlantısını (gelen işler iptal edilir ve komuta bildirilir), sonra `App.Close` ile uygulamanın başlattığı motorları kapatır ve bunlar bitince sonlanır. Tepsiden çıkışta ve Windows oturumu kapanırken en çok 4 saniye beklenir (geçici seçim, ölçüme dayanmaz); takılan iş uygulamayı açık tutmaz. Süre dolarsa motor süreçlerini Windows Job Object kapatır, ama panonun geri yüklenmesi yarım kalabilir.
 
 ## Eksikler
 - Seed ve diğer ses üretim parametreleri ekranda yoktur; seed CLI'dadır (`tts --seed`).

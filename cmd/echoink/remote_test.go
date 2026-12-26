@@ -144,4 +144,42 @@ func TestUnsendableRunsLocally(t *testing.T) {
 	if code == 0 || out.Len() != 0 || !strings.Contains(errOut.String(), "Uyarı: ") || !strings.Contains(errOut.String(), usedLocal) {
 		t.Errorf("kod=%d stderr=%.300s", code, errOut.String())
 	}
+	// Aygıt yolu, ağ yolu gibi iletilmez; yerelde motor kurulu olmadığından 3 döner.
+	device := `\\?\` + filepath.Join(t.TempDir(), "a.wav")
+	if code, stdout, stderr := run(t, "tts", "--text", "a", "--output", device); code != 3 || stdout != "" || !strings.Contains(stderr, "Uyarı: ") || !strings.Contains(stderr, usedLocal) {
+		t.Errorf("aygıt yolu: kod=%d stdout=%q stderr=%s", code, stdout, stderr)
+	}
+}
+
+// Yanıt vermeyen uygulama yeni kaydı kaybettirmez; başlamış olabilecek iş ise
+// kayıtta da yeniden çalışmaz. Komutun kendisi mikrofon açacağından karar sınanır.
+func TestRecordingSurvivesBusyApp(t *testing.T) {
+	for _, x := range []struct {
+		code     string
+		recorded bool
+		calls    int
+	}{
+		{ipc.CodeBusy, true, 2},
+		{ipc.CodeBusy, false, 1},
+		{ipc.CodeLost, true, 1},
+		{ipc.CodeNotRunning, true, 2},
+	} {
+		remote, err := ipc.NewClient(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		var errOut bytes.Buffer
+		f := &forwarder{a: &app{err: &errOut}, remote: remote, recorded: x.recorded}
+		calls := 0
+		err = f.do(func(e engine) error {
+			if calls++; e == engine(remote) {
+				return core.CodedErrorf(x.code, core.KindTimeout, "bağlantı hatası")
+			}
+			return nil
+		})
+		local := x.calls == 2
+		if calls != x.calls || (err == nil) != local || strings.Contains(errOut.String(), usedLocal) != local {
+			t.Errorf("%s, kayıt=%v: %d çağrı, %v, stderr=%s", x.code, x.recorded, calls, err, errOut.String())
+		}
+	}
 }

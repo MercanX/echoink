@@ -43,7 +43,9 @@ func TestLockAndSuspendDiscardDictation(t *testing.T) {
 			}
 			u.dict.wg.Wait()
 			u.runPosted()
-			showWindow(u.hwnd, false)
+			if !r.takeShown(u.hwnd) || r.fronted != 0 {
+				t.Error("pencere gösterilmedi veya odak istendi")
+			}
 			if len(asked) != 1 { // yalnız CheckSTT
 				t.Errorf("ses yazıya çevrildi: %d istek", len(asked))
 			}
@@ -134,7 +136,9 @@ func TestLockDiscardsSampleButKeepsOld(t *testing.T) {
 	record()
 	u.handle(u.hwnd, wmSessionChange, wtsSessionLock, 0)
 	settle(u)
-	showWindow(u.hwnd, false)
+	if !r.takeShown(u.hwnd) {
+		t.Error("örnek kaydı kesilince pencere gösterilmedi")
+	}
 	keeps("kilit")
 	if u.stopSample != nil || getText(u.ctl[idStatus]) != u.t("status.interrupted") {
 		t.Errorf("neden görünmüyor: %q", getText(u.ctl[idStatus]))
@@ -239,9 +243,11 @@ func TestOverlayHasNoOwner(t *testing.T) {
 }
 
 func TestPartialTextMessage(t *testing.T) {
-	u, _ := hiddenUI(t, fakeSTT{})
+	u, r := hiddenUI(t, fakeSTT{})
 	u.onDictation(event{Text: "tam metin", SendErr: errors.Join(winint.ErrPartial, winint.ErrTargetChanged)})
-	showWindow(u.hwnd, false)
+	if !r.takeShown(u.hwnd) {
+		t.Error("kısmen yazılan metin için pencere gösterilmedi")
+	}
 	if getText(u.ctl[idPreview]) != "tam metin" || getText(u.ctl[idStatus]) != u.t("status.partial", u.t("why.changed")) {
 		t.Errorf("%q, %q", getText(u.ctl[idPreview]), getText(u.ctl[idStatus]))
 	}
@@ -289,7 +295,6 @@ func TestModelStateSeparatesMissingAndCorrupt(t *testing.T) {
 
 	withMissing(u)
 	u.onDictation(event{Err: core.CodedErrorf(core.CodeModelCorrupt, core.KindNotReady, "x")})
-	showWindow(u.hwnd, false)
 	if got := getText(u.ctl[idModelInfo]); !strings.Contains(got, u.t("models.corrupt")) {
 		t.Errorf("bozuk model eksik görünüyor: %q", got)
 	}

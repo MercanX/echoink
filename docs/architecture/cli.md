@@ -79,7 +79,7 @@ Bütün seçenekler: komutun sonuna `--help`. Hepsi `--json` kabul eder.
 | 8 | `device` | ses aygıtı hatası (mikrofon veya hoparlör) |
 
 ## Açık uygulamaya iletme
-Durum: CLI ve sunucu paketi (`internal/ipc`) yazıldı, taklit servisle sınandı. Masaüstü uygulaması sunucuyu henüz başlatmıyor; bağlanana kadar her iş komutun kendisinde çalışır ve her `tts` çağrısı modeli yeniden yükler (süreler: [Lab](../lab.md#tts-ölçümü-2026-12-26)).
+Durum: masaüstü uygulaması sunucuyu (`internal/ipc`) başlatıyor; taklit servisle sınandı, gerçek uygulama ve motorla NOT RUN. Uygulama kapalıyken her iş komutun kendisinde çalışır ve her `tts` çağrısı modeli yeniden yükler (süreler: [Lab](../lab.md#tts-ölçümü-2026-12-26)).
 
 - `stt` ve `tts` işi önce aynı kullanıcı, oturum ve veri kökündeki (`ECHOINK_HOME`) açık uygulamaya verir. `--local` bunu kapatır. Öbür komutlar iletilmez; `lab` ölçümü her zaman kendi sürecinde yapılır.
 - Kaydı her durumda CLI yapar; uygulamaya yalnız kaydedilmiş ses gider.
@@ -88,9 +88,12 @@ Durum: CLI ve sunucu paketi (`internal/ipc`) yazıldı, taklit servisle sınand�
 | Durum | Davranış |
 |---|---|
 | Uygulama kapalı | Komutun kendisinde çalışır |
-| Bağlantı sürümü farklı, uygulama doğrulanamadı veya erişilemiyor, iş iletilemeyecek kadar büyük | stderr'e uyarı yazıp komutun kendisinde çalışır |
-| Uygulama açık ama yanıt vermiyor | 6 (`app_busy`); yerelde kendiliğinden çalışmaz, `--local` önerilir |
-| İş gönderildikten sonra bağlantı koptu | 5 (`app_connection_lost`); yeniden çalıştırılmaz |
+| Bağlantı sürümü farklı, uygulama erişilemiyor veya doğrulanamadı (başka kullanıcı, CLI'dan düşük yetki; [kurallar](security.md)) | stderr'e uyarı yazıp komutun kendisinde çalışır |
+| İş iletilemeyecek kadar büyük veya `--output` ağ ya da aygıt yolu (`\\sunucu\...`, `\\?\...`) | stderr'e uyarı yazıp komutun kendisinde çalışır; ağ klasörüne yazılabilir |
+| Uygulama açık ama yanıt vermiyor | 6 (`app_busy`); yerelde kendiliğinden çalışmaz, `--local` önerilir. `stt --record` kaydı bittiyse kayıt kaybolmasın diye uyarıyla komutun kendisinde yazıya çevrilir |
+| Uygulamanın ses belleği dolu | Yer açılana kadar bekler; ses bu sırada gönderilmez |
+| Yazıya çevirmede ses gönderilmeden bağlantı koptu | İş başlamamıştır; komutun kendisinde çalışır |
+| `tts` işi veya `stt` sesi gönderilirken ya da sonra bağlantı koptu | 5 (`app_connection_lost`); yeniden çalıştırılmaz |
 | Uygulama iş sürerken kapatıldı | 7; yeniden çalıştırılmaz |
 | Ctrl+C | 7; uygulamadaki iş de iptal edilir |
 

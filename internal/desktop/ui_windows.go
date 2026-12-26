@@ -17,6 +17,7 @@ import (
 	"echoink/internal/app"
 	"echoink/internal/audio"
 	"echoink/internal/core"
+	"echoink/internal/ipc"
 	"echoink/internal/stt"
 	"echoink/internal/voice"
 	"echoink/internal/winint"
@@ -170,9 +171,14 @@ type ui struct {
 	registerSession          func(hwnd uintptr) error
 	sessionOK, sessionWarned bool
 	msgShow, msgTaskbar uint32
+	// showTop ana pencerenin ve göstergenin görünürlüğünü değiştirir, toFront
+	// pencereyi öne alıp odağı verir. Testler ekrana çıkmadan isteği kaydeder.
+	showTop func(hwnd, cmd uintptr)
+	toFront func()
 
 	dict  dictation
 	tasks tasks
+	srv   *ipc.Server // CLI bağlantısı; açılamadıysa nil
 
 	postMu sync.Mutex
 	posted []func()
@@ -225,7 +231,12 @@ func Run(trayOnly bool) error {
 	}
 	u.registerSession = registerSession
 	u.watchSession()
+	u.startServer(a)
 	u.loop()
+	if !u.quitting { // ileti döngüsü hatayla bitti
+		u.shutdownWithin(u.closeWait)
+		u.tray.Remove()
+	}
 	return nil
 }
 
@@ -237,6 +248,11 @@ func registerMessage(name string) uint32 {
 // newUI gizli pencereyi ve denetimleri kurar; tepsiye, kısayola ve mikrofona dokunmaz.
 func newUI(a *app.App) (*ui, error) {
 	u := &ui{app: a, ctl: map[int]uintptr{}, dpi: 96, closeWait: closeTimeout, pages: pages{microphones: a.Microphones, install: a.InstallModel}}
+	u.showTop = func(hwnd, cmd uintptr) { procShowWindow.Call(hwnd, cmd) }
+	u.toFront = func() {
+		procSetForegroundWindow.Call(u.hwnd)
+		procSetFocus.Call(u.ctl[idTabs])
+	}
 	var prefsErr error
 	u.prefs, prefsErr = loadPrefs(a.Home())
 	var err error
@@ -432,7 +448,7 @@ func (u *ui) handle(hwnd uintptr, msg uint32, wp, lp uintptr) (uintptr, bool) {
 			u.quit()
 			break
 		}
-		showWindow(u.hwnd, false)
+		u.showTop(u.hwnd, showCmd(false))
 		if !u.trayHinted {
 			u.trayHinted = true
 			_ = u.tray.Notify(u.t("app.name"), u.t("status.tray"))
@@ -640,7 +656,7 @@ func (u *ui) watchSession() {
 // showState o anki kaydı düğmelerde, tepside ve göstergede birlikte gösterir.
 func (u *ui) showState() {
 	s, sampling := u.dict.current(), u.stopSample != nil
-	key := map[state]string{preparing: "status.preparing", recording: "status.recording", transcribing: "status.transcribing"}[s]
+	key := map[state]string{preparing: "status.preparing", recording: "status.recording", waiting: "status.stt_queued", transcribing: "status.transcribing"}[s]
 	if sampling {
 		key = "status.sampling"
 	}
@@ -665,10 +681,10 @@ func (u *ui) showState() {
 	}
 	setText(u.ctl[idRecord], label)
 	setText(u.ctl[idVoiceRecord], sample)
-	u.enable(idRecord, s != transcribing && !sampling)
+	u.enable(idRecord, s != waiting && s != transcribing && !sampling)
 	u.enable(idRecordCancel, s != idle)
 	u.enable(idTranslate, s == idle)
-	showWindow(u.overlay, key != "")
+	u.showTop(u.overlay, showCmd(key != ""))
 	if u.trayOK {
 		_ = u.tray.Set(icon, tip)
 	}
@@ -1344,7 +1360,7 @@ func (u *ui) trayMenu() {
 	}
 	switch winint.ShowMenu(u.hwnd, []winint.MenuItem{
 		{ID: open, Text: u.t("tray.open")}, {},
-		{ID: record, Text: label, Disabled: s == transcribing || u.stopSample != nil || u.quitting},
+		{ID: record, Text: label, Disabled: s == waiting || s == transcribing || u.stopSample != nil || u.quitting},
 		{ID: cancel, Text: u.t("tray.cancel")}, {},
 		{ID: exit, Text: u.t("tray.exit"), Disabled: u.quitting},
 	}) {
@@ -1360,9 +1376,8 @@ func (u *ui) trayMenu() {
 }
 
 func (u *ui) open() {
-	procShowWindow.Call(u.hwnd, 9) // SW_RESTORE
-	procSetForegroundWindow.Call(u.hwnd)
-	procSetFocus.Call(u.ctl[idTabs])
+	u.showTop(u.hwnd, 9) // SW_RESTORE
+	u.toFront()
 }
 
 func (u *ui) quit() {
@@ -1399,12 +1414,21 @@ func (u *ui) shutdownWithin(limit time.Duration) {
 
 // shutdown süren işleri iptal eder ve uygulamanın başlattığı motorları kapatır.
 // Beklemeden önce hepsi iptal edilir; biri takılırsa diğerleri çalışmayı sürdürmez.
+// CLI bağlantısı App'ten önce kapanır: gelen işler kapanmış App'e düşmez.
 func (u *ui) shutdown() {
 	u.dict.abort()
 	u.tasks.abort()
+	closed := make(chan struct{})
+	go func() {
+		defer close(closed)
+		if u.srv != nil {
+			_ = u.srv.Close()
+		}
+	}()
 	u.dict.close()
 	u.tasks.close()
 	_ = u.removeSamples()
+	<-closed
 	_ = u.app.Close()
 }
 
@@ -1424,9 +1448,9 @@ func (u *ui) status(s string) { setText(u.ctl[idStatus], s) }
 // reveal pencereyi odağı almadan gösterir; küçültülmüşse geri açar.
 func (u *ui) reveal() {
 	if r, _, _ := procIsIconic.Call(u.hwnd); r != 0 {
-		procShowWindow.Call(u.hwnd, 4) // SW_SHOWNOACTIVATE
+		u.showTop(u.hwnd, 4) // SW_SHOWNOACTIVATE
 	} else {
-		showWindow(u.hwnd, true)
+		u.showTop(u.hwnd, showCmd(true))
 	}
 	procSetWindowPos.Call(u.hwnd, 0, 0, 0, 0, 0, swpNoMoveSize|swpNoActivate)
 }

@@ -39,7 +39,9 @@ func TestTranslateIsOptIn(t *testing.T) {
 		u.dict.stop()
 		u.dict.wg.Wait()
 		u.runPosted()
-		showWindow(u.hwnd, false)
+		if !r.takeShown(u.hwnd) {
+			t.Error("gönderilmeyen metin için pencere gösterilmedi")
+		}
 		return status
 	}
 	mark := u.t("status.translate_mark")
@@ -131,7 +133,6 @@ func TestInstallModel(t *testing.T) {
 
 	// Eksik modelde dikte kurma sayfasını açar ama indirmez (hiddenUI denetler).
 	u.onDictation(event{Err: core.CodedErrorf(core.CodeModelMissing, core.KindNotReady, "x")})
-	showWindow(u.hwnd, false)
 	settle(u)
 	if u.page != pageModels || u.selected(idModelList) != 1 || getText(u.ctl[idStatus]) != u.t("code.model_missing") {
 		t.Errorf("sayfa %d, durum %q", u.page, getText(u.ctl[idStatus]))

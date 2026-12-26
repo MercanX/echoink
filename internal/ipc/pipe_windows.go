@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -32,6 +33,8 @@ var (
 	procWaitMultiple        = kernel32.NewProc("WaitForMultipleObjects")
 	procOverlappedResult    = kernel32.NewProc("GetOverlappedResult")
 	procParseSDDL           = advapi32.NewProc("ConvertStringSecurityDescriptorToSecurityDescriptorW")
+	procSecurityInfo        = advapi32.NewProc("GetSecurityInfo")
+	procGetAce              = advapi32.NewProc("GetAce")
 )
 
 const (
@@ -45,6 +48,11 @@ const (
 
 	processQueryLimited = 0x1000
 	tokenIntegrityLevel = 25
+
+	seKernelObject    = 6
+	ownerInformation  = 0x01
+	labelInformation  = 0x10
+	mandatoryLabelACE = 0x11
 
 	errPipeBusy         = syscall.Errno(231)
 	errNoData           = syscall.Errno(232)
@@ -71,7 +79,23 @@ func currentIdentity() (id identity, err error) {
 		return id, err
 	}
 	defer token.Close()
-	if id.user, err = tokenUser(token); err != nil {
+	if id, err = tokenIdentity(token); err != nil {
+		return id, err
+	}
+	if r, _, err := procSessionOfProcess.Call(uintptr(os.Getpid()), uintptr(unsafe.Pointer(&id.session))); r == 0 {
+		return id, err
+	}
+	return id, nil
+}
+
+// tokenIdentity belirtecin kullanıcısını ve bütünlük düzeyini okur; oturumu
+// doldurmaz.
+func tokenIdentity(token syscall.Token) (id identity, err error) {
+	u, err := token.GetTokenUser()
+	if err != nil {
+		return id, err
+	}
+	if id.user, err = u.User.Sid.String(); err != nil {
 		return id, err
 	}
 	var buf [32]uint64 // TOKEN_MANDATORY_LABEL ve ardından SID
@@ -81,21 +105,26 @@ func currentIdentity() (id identity, err error) {
 	}
 	id.integrity, err = (*syscall.SIDAndAttributes)(unsafe.Pointer(&buf[0])).Sid.String()
 	runtime.KeepAlive(&buf)
-	if err != nil {
-		return id, err
-	}
-	if r, _, err := procSessionOfProcess.Call(uintptr(os.Getpid()), uintptr(unsafe.Pointer(&id.session))); r == 0 {
-		return id, err
-	}
-	return id, nil
+	return id, err
 }
 
-func tokenUser(token syscall.Token) (string, error) {
-	u, err := token.GetTokenUser()
-	if err != nil {
-		return "", err
-	}
-	return u.User.Sid.String()
+// integrityLevel bütünlük SID'indeki (S-1-16-düzey) düzeydir.
+func integrityLevel(sid string) (uint64, bool) {
+	text, ok := strings.CutPrefix(sid, "S-1-16-")
+	level, err := strconv.ParseUint(text, 10, 32)
+	return level, ok && err == nil
+}
+
+// trusted me kimliğindeki istemcinin sunucuya içerik gönderip gönderemeyeceğidir.
+// Sunucu süreci ve boru nesnesi aynı kullanıcının olmalı, bütünlükleri istemcininkinden
+// düşük olmamalıdır. Nesne ayrıca denetlenir, çünkü süreç kimliği yeniden
+// kullanılmış olabilir. Okunamayan değer güvensizdir.
+func trusted(me, server identity, owner, label string) bool {
+	mine, ok := integrityLevel(me.integrity)
+	process, processOK := integrityLevel(server.integrity)
+	object, objectOK := integrityLevel(label)
+	return ok && processOK && objectOK && process >= mine && object >= mine &&
+		me.user != "" && server.user == me.user && owner == me.user
 }
 
 // pipeName kullanıcıyı, oturumu ve veri kökünü ayırır. Yol yalnız özet olarak
@@ -243,23 +272,48 @@ func waitPipe(name string, d time.Duration) {
 	}
 }
 
-// serverUser borunun öbür ucundaki sürecin kullanıcısıdır.
-func (p *pipe) serverUser() (string, error) {
+// server borunun öbür ucundaki sürecin kimliğidir; oturumu doldurulmaz.
+func (p *pipe) server() (id identity, err error) {
 	var pid uint32
 	if r, _, err := procPipeServerProcess.Call(uintptr(p.h), uintptr(unsafe.Pointer(&pid))); r == 0 {
-		return "", err
+		return id, err
 	}
 	proc, err := syscall.OpenProcess(processQueryLimited, false, pid)
 	if err != nil {
-		return "", err
+		return id, err
 	}
 	defer syscall.CloseHandle(proc)
 	var token syscall.Token
 	if err := syscall.OpenProcessToken(proc, syscall.TOKEN_QUERY, &token); err != nil {
-		return "", err
+		return id, err
 	}
 	defer token.Close()
-	return tokenUser(token)
+	return tokenIdentity(token)
+}
+
+// object boru nesnesinin sahibi ve bütünlük etiketidir. Etiket yoksa boş döner;
+// createPipe her zaman etiket koyar. Bir süreç kendi düzeyinden yüksek etiket
+// koyamaz.
+func (p *pipe) object() (owner, label string, err error) {
+	var ownerSID *syscall.SID
+	var sacl, sd unsafe.Pointer
+	if r, _, _ := procSecurityInfo.Call(uintptr(p.h), seKernelObject, ownerInformation|labelInformation,
+		uintptr(unsafe.Pointer(&ownerSID)), 0, 0, uintptr(unsafe.Pointer(&sacl)), uintptr(unsafe.Pointer(&sd))); r != 0 {
+		return "", "", syscall.Errno(r)
+	}
+	defer syscall.LocalFree(syscall.Handle(sd))
+	if ownerSID == nil {
+		return "", "", errors.New("borunun sahibi okunamadı")
+	}
+	if owner, err = ownerSID.String(); err != nil || sacl == nil {
+		return owner, "", err
+	}
+	var ace unsafe.Pointer // ACE_HEADER, 4 bayt maske, SID
+	if r, _, _ := procGetAce.Call(uintptr(sacl), 0, uintptr(unsafe.Pointer(&ace))); r == 0 || *(*byte)(ace) != mandatoryLabelACE {
+		return owner, "", nil
+	}
+	label, err = (*syscall.SID)(unsafe.Add(ace, 8)).String()
+	return owner, label, err
 }
 
 // transfer bir işlemi başlatır ve bitmesini bekler. abort işaretlenir veya süre

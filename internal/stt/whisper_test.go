@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -311,6 +312,7 @@ func TestCleanTempRespectsOtherProcess(t *testing.T) {
 	w := &Whisper{TempDir: filepath.Join(t.TempDir(), "geçici ğ")}
 	cmd := exec.Command(exe, w.TempDir)
 	cmd.Env = append(os.Environ(), "ECHOINK_FAKE_WHISPER=own")
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000} // CREATE_NO_WINDOW
 	out, err := cmd.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)

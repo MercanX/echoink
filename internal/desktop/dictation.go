@@ -30,6 +30,7 @@ const (
 	idle state = iota
 	preparing
 	recording
+	waiting      // kayıt bitti; line'daki önceki iş bekleniyor
 	transcribing // aktarım bitene kadar sürer
 )
 
@@ -55,8 +56,10 @@ type dictation struct {
 	record func(ctx context.Context, stop <-chan struct{}, max time.Duration) (audio.Clip, error)
 	send   func(ctx context.Context, t winint.Target, text string) (restored bool, err error)
 	notify func(event) // beklemeden dönmelidir
+	// line yazıya çevirme sırasıdır; CLI'dan gelen işler de buradan geçer (remote).
+	line core.Queue
 
-	mu       sync.Mutex
+	mu      sync.Mutex
 	state    state
 	stopping bool
 	closed   bool
@@ -127,8 +130,11 @@ func (d *dictation) run(ctx context.Context, stop <-chan struct{}, target *winin
 	if ctx.Err() != nil { // kayıt biterken iptal edildi: ses yazıya çevrilmez
 		return event{Err: core.ContextError(ctx)}
 	}
-	d.enter(transcribing)
-	res, err := d.stt.Transcribe(ctx, app.STTRequest{Audio: clip, Translate: translate})
+	d.enter(waiting)
+	res, err := transcribeInLine(ctx, &d.line, func(ctx context.Context) (*app.STTResult, error) {
+		d.enter(transcribing)
+		return d.stt.Transcribe(ctx, app.STTRequest{Audio: clip, Translate: translate})
+	})
 	if err != nil {
 		return event{Err: err}
 	}

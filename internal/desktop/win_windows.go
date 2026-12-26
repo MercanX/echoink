@@ -201,13 +201,16 @@ func createWindow(ex uint32, class, text string, style uint32, x, y, w, h int, p
 	return r, nil
 }
 
-func showWindow(h uintptr, on bool) {
-	cmd := uintptr(0)
+func showCmd(on bool) uintptr {
 	if on {
-		cmd = 8 // SW_SHOWNA: etkin pencereyi değiştirmez
+		return 8 // SW_SHOWNA: etkin pencereyi değiştirmez
 	}
-	procShowWindow.Call(h, cmd)
+	return 0 // SW_HIDE
 }
+
+// showWindow pencere içindeki denetimler içindir; ana pencere ve gösterge
+// ui.showTop kullanır.
+func showWindow(h uintptr, on bool) { procShowWindow.Call(h, showCmd(on)) }
 
 // registerSession pencereye kendi oturumunun kilit ve kopma iletilerini getirir.
 func registerSession(hwnd uintptr) error {

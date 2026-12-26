@@ -1,6 +1,6 @@
 # ECH-005: Windows masaüstü, mikrofon, kısayol ve metin aktarımı
 
-- Durum: sürüyor; kod yazıldı ve derleniyor, gerçek masaüstü denemesi NOT RUN
+- Durum: sürüyor; kod yazıldı; ilk gerçek deneme 2026-12-26'da yapıldı ([sonuçlar](../../session-last.md#ilk-masaüstü-denemesi-2026-12-26)), aşağıda işaretsiz kalanlar açık
 - Önce bitmesi gereken: ECH-004
 - Kaynak: [Ürün kapsamı](../../product-scope.md), [Güvenlik](../../architecture/security.md), [Masaüstü](../../architecture/desktop.md)
 
@@ -9,8 +9,8 @@
 
 - [ ] GUI kütüphanesi kararı – geçici seçim Win32 API; proje sahibinin kararı bekleniyor
 - [ ] Sistem tepsisi; çıkışta motor süreçlerinin kapanması – yazıldı, ekranda denenmedi
-- [ ] Bas-konuş ve başlat/durdur; değiştirilebilir genel kısayol; görünür kayıt durumu – yazıldı, akış taklit kayıtla test edildi, gerçek kısayol ve mikrofon denenmedi
-- [ ] Önizleme veya otomatik yapıştırma; otomatik Enter kapalı – yazıldı, gerçek uygulamada denenmedi
+- [ ] Bas-konuş ve başlat/durdur; değiştirilebilir genel kısayol; görünür kayıt durumu – yazıldı, pencere düğmesi ve Ctrl+Alt+Space gerçek mikrofonla çalıştı; kısayolu değiştirme ve küçültülmüşken gösterge denenmedi
+- [ ] Önizleme veya otomatik yapıştırma; otomatik Enter kapalı – Not Defteri'nde çalıştı, başka uygulamada denenmedi
 - [ ] Aktarımdan önce hedef pencere doğrulaması; odak değiştiyse yazmama – mantık test edildi, gerçek pencerede denenmedi
 - [ ] Pano içeriğini geri yükleme; kullanıcının yeni kopyaladığını ezmeme – mantık test edildi, gerçek panoda denenmedi
 - [ ] TR/EN arayüz, ayarlar, isteğe bağlı açılışta başlatma – dil ve ayar testleri geçti, açılış kaydı denenmedi
@@ -23,12 +23,16 @@
 - [ ] İngilizceye çeviri işareti – yazıldı, taklit motorla test edildi, gerçek motorla denenmedi
 - [ ] Kodlu hata ve uyarılar ile izin beyanının TR/EN gösterimi – yazıldı, test edildi, ekranda denenmedi
 - [ ] Lab özet sayfası – yazıldı, geçici kayıtlarla test edildi, ekranda denenmedi
-- [ ] Kilit, uyku ve oturum değişiminde kaydı atma – yazıldı, taklit iletiyle test edildi, gerçek kilit ve uyku denenmedi
+- [ ] Kilit, uyku ve oturum değişiminde kaydı atma – yazıldı, gerçek kilit ve uykuda çalıştı; kullanıcı değiştirme ve uzak oturum denenmedi
+- [ ] CLI'dan gelen işleri alma (IPC sunucusu) – bağlandı, gerçek boru ve taklit servisle test edildi, gerçek uygulama ve motorla denenmedi
 - [ ] Kısmi yazımı ayrı bildirme; süreli çıkış; yeni örnek başarılı olana kadar eskisini koruma – yazıldı, taklitle test edildi, ekranda denenmedi
 - [ ] Çalışmayan pencere ve terminallerin belgelenmesi – beklenen sınırlar yazıldı, denemeyle doğrulanmadı
 
-## Elle deneme (hepsi NOT RUN)
-- [ ] Not Defteri, tarayıcı, terminal ve yönetici yetkili pencere
+## Elle deneme (işaretsizler NOT RUN)
+- [x] Pencere düğmesiyle ve Ctrl+Alt+Space ile Türkçe dikte (bazı kelime hataları var)
+- [x] Türkçe seslendirme
+- [x] Not Defteri'ne otomatik yapıştırma
+- [ ] Tarayıcı, terminal ve yönetici yetkili pencere
 - [ ] Türkçe karakter, emoji ve çok satırlı metin
 - [ ] Panoda resim veya dosya varken aktarım
 - [ ] Kayıt sırasında pencere değiştirme
@@ -43,7 +47,9 @@
 - [ ] İngilizceye çeviri açıkken düğmeyle ve kısayolla dikte
 - [ ] Modeller ve Lab sayfalarının en küçük pencerede iki dilde görünümü
 - [ ] İzin işaretliyken arayüz dilini değiştirme
-- [ ] Dikte ve örnek kaydı sürerken ekranı kilitleme, uyku, kullanıcı değiştirme ve uzak oturumu koparma
+- [x] Kayıt sürerken ekranı kilitleme ve uyku: kayıt duruyor, ileti görünüyor
+- [ ] Örnek kaydı sürerken kilit ve uyku; kullanıcı değiştirme ve uzak oturumu koparma
+- [ ] Uygulama açıkken ve kapalıyken CLI ile `stt` ve `tts`; CLI işi sürerken dikte
 - [ ] Ana pencere küçültülmüşken ve tepsideyken kayıt göstergesinin görünmesi
 - [ ] Uzun metin tuş girişiyle yazılırken pencere değiştirme: "kısmen yazıldı" iletisi
 - [ ] Kayıt, üretim ve indirme sürerken çıkış: uygulama birkaç saniyede kapanmalı

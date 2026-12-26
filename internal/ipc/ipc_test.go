@@ -75,7 +75,7 @@ func start(t *testing.T, f fake, lim limits) (*Server, *Client) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { s.Close() })
-	return s, &Client{name: name, user: id.user, lim: lim}
+	return s, &Client{name: name, id: id, lim: lim}
 }
 
 func alive(t *testing.T, c *Client) {
@@ -111,7 +111,7 @@ func dial(t *testing.T, name string) *pipe {
 		t.Fatal(err)
 	}
 	data, err := readFrame(soon(p), maxHello)
-	if err != nil || string(data) != `{"protocol":1}` {
+	if err != nil || string(data) != `{"protocol":2}` {
 		t.Fatalf("hello = %q, %v", data, err)
 	}
 	return p
@@ -236,7 +236,13 @@ func TestBadMessages(t *testing.T) {
 		return append(binary.LittleEndian.AppendUint32(nil, uint32(len(s))), s...)
 	}
 	size := func(n uint32) []byte { return binary.LittleEndian.AppendUint32(nil, n) }
-	const listen = `{"protocol":1,"op":"transcribe","stt":{}}`
+	listen := func(size string) []byte {
+		return frame(`{"protocol":2,"op":"transcribe","audio_bytes":` + size + `,"stt":{}}`)
+	}
+	output := func(path string) []byte {
+		quoted, _ := json.Marshal(path)
+		return frame(`{"protocol":2,"op":"speak","speak":{"text":"gizli","output":` + string(quoted) + `}}`)
+	}
 	for _, x := range []struct {
 		name string
 		send []byte
@@ -246,22 +252,30 @@ func TestBadMessages(t *testing.T) {
 		{"boş ileti", frame(""), core.KindUsage, ""},
 		{"JSON değil", frame("\x00\xff{{"), core.KindUsage, ""},
 		{"başka tür", frame(`[1,2]`), core.KindUsage, ""},
-		{"ardından veri", frame(`{"protocol":1,"op":"status"} {}`), core.KindUsage, ""},
-		{"bilinmeyen alan", frame(`{"protocol":1,"op":"status","microphone":true}`), core.KindUsage, ""},
+		{"ardından veri", frame(`{"protocol":2,"op":"status"} {}`), core.KindUsage, ""},
+		{"bilinmeyen alan", frame(`{"protocol":2,"op":"status","microphone":true}`), core.KindUsage, ""},
 		{"büyük istek", size(maxRequest + 1), core.KindInput, ""},
 		{"en büyük uzunluk", size(math.MaxUint32), core.KindInput, ""},
-		{"büyük ses", append(frame(listen), size(maxAudio+1)...), core.KindInput, ""},
-		{"tek baytlık ses", append(frame(listen), frame("abc")...), core.KindUsage, ""},
+		{"büyük ses", listen("134217730"), core.KindInput, ""},
+		{"tek sayıda bayt ses", listen("3"), core.KindUsage, ""},
+		{"eksi ses", listen("-2"), core.KindUsage, ""},
+		{"sesli durum isteği", frame(`{"protocol":2,"op":"status","audio_bytes":2}`), core.KindUsage, ""},
+		{"sesli seslendirme", frame(`{"protocol":2,"op":"speak","audio_bytes":2,"speak":{"text":"gizli"}}`), core.KindUsage, ""},
 		{"yarım uzunluk", []byte{1, 2}, "", ""},
 		{"yarım istek", append(size(100), "{"...), "", ""},
-		{"yarım ses", append(append(frame(listen), size(100)...), 1), "", ""},
+		{"yarım ses", append(listen("100"), 1), "", ""},
 		{"hiç istek yok", nil, "", ""},
 		{"eski sürüm", frame(`{"protocol":0,"op":"status"}`), core.KindNotReady, CodeVersion},
-		{"yeni sürüm, bilinmeyen alan", frame(`{"protocol":2,"yeni":1}`), core.KindNotReady, CodeVersion},
-		{"alansız seslendirme", frame(`{"protocol":1,"op":"speak"}`), core.KindUsage, ""},
-		{"göreli çıktı", frame(`{"protocol":1,"op":"speak","speak":{"text":"gizli","output":"a.wav"}}`), core.KindUsage, ""},
-		{"sürücüye göreli çıktı", frame(`{"protocol":1,"op":"speak","speak":{"text":"gizli","output":"\\a.wav"}}`), core.KindUsage, ""},
-		{"eksi iş parçacığı", frame(`{"protocol":1,"op":"transcribe","stt":{"threads":-1}}`), core.KindUsage, ""},
+		{"yeni sürüm, bilinmeyen alan", frame(`{"protocol":3,"yeni":1}`), core.KindNotReady, CodeVersion},
+		{"alansız seslendirme", frame(`{"protocol":2,"op":"speak"}`), core.KindUsage, ""},
+		{"göreli çıktı", frame(`{"protocol":2,"op":"speak","speak":{"text":"gizli","output":"a.wav"}}`), core.KindUsage, ""},
+		{"sürücüye göreli çıktı", frame(`{"protocol":2,"op":"speak","speak":{"text":"gizli","output":"\\a.wav"}}`), core.KindUsage, ""},
+		{"ağ çıktısı", output(`\\sunucu\paylaşım\a.wav`), core.KindUsage, ""},
+		{"eğik çizgili ağ çıktısı", output(`//sunucu/paylaşım/a.wav`), core.KindUsage, ""},
+		{"uzun ağ yolu", output(`\\?\UNC\sunucu\paylaşım\a.wav`), core.KindUsage, ""},
+		{"aygıt çıktısı", output(`\\.\pipe\a`), core.KindUsage, ""},
+		{"NT yolu", output(`\??\C:\a.wav`), core.KindUsage, ""},
+		{"eksi iş parçacığı",frame(`{"protocol":2,"op":"transcribe","stt":{"threads":-1}}`), core.KindUsage, ""},
 	} {
 		t.Run(x.name, func(t *testing.T) {
 			p := dial(t, c.name)
@@ -369,9 +383,15 @@ func TestClose(t *testing.T) {
 // impostor boruyu Server kullanmadan açar ve tek istemciye do'yu uygular.
 func impostor(t *testing.T, lim limits, do func(*pipe)) *Client {
 	t.Helper()
+	return impostorAs(t, self(t), lim, do)
+}
+
+// impostorAs boru nesnesini owner kimliğiyle etiketler; istemci bu süreçtir.
+func impostorAs(t *testing.T, owner identity, lim limits, do func(*pipe)) *Client {
+	t.Helper()
 	id := self(t)
-	c := &Client{name: pipeName(id, t.TempDir()), user: id.user, lim: lim}
-	p, err := createPipe(c.name, id, true)
+	c := &Client{name: pipeName(id, t.TempDir()), id: id, lim: lim}
+	p, err := createPipe(c.name, owner, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -444,7 +464,7 @@ func TestServerDies(t *testing.T) {
 }
 
 func TestServerVersion(t *testing.T) {
-	for name, first := range map[string]string{"yeni sürüm": `{"protocol":2,"yeni":[]}`, "bozuk": `x`} {
+	for name, first := range map[string]string{"yeni sürüm": `{"protocol":3,"yeni":[]}`, "bozuk": `x`} {
 		t.Run(name, func(t *testing.T) {
 			got := make(chan int, 1)
 			c := impostor(t, defaultLimits, func(p *pipe) {
@@ -471,7 +491,7 @@ func TestUntrustedServer(t *testing.T) {
 		n, _ := io.Copy(io.Discard, soon(p))
 		got <- int(n)
 	})
-	c.user = "S-1-5-18"
+	c.id.user = "S-1-5-18"
 	if _, err := c.Speak(context.Background(), app.TTSRequest{Text: "a"}); core.CodeOf(err) != CodeUntrusted || !NotSent(err) {
 		t.Errorf("hata = %v", err)
 	}
@@ -552,6 +572,210 @@ func TestUnsendable(t *testing.T) {
 		if _, err := c.Speak(context.Background(), app.TTSRequest{Text: text}); core.CodeOf(err) != CodeUnsendable || !NotSent(err) {
 			t.Errorf("%s: %v", name, err)
 		}
+	}
+	c.Connected = func() { t.Error("ağ veya aygıt yolu için uygulamaya bağlanıldı") }
+	for _, output := range []string{`\\sunucu\paylaşım\a.wav`, `//sunucu/paylaşım/a.wav`, `\\?\C:\a.wav`, `\\.\pipe\a`, `NUL`} {
+		if _, err := c.Speak(context.Background(), app.TTSRequest{Text: "a", Output: output}); core.CodeOf(err) != CodeUnsendable || !NotSent(err) {
+			t.Errorf("%s: %v", output, err)
+		}
+	}
+}
+
+func TestDrivePath(t *testing.T) {
+	for path, want := range map[string]bool{
+		`C:\a.wav`: true, `z:/klasör ğ/ses 1.wav`: true,
+		``: false, `a.wav`: false, `C:a.wav`: false, `C:\`: false, `\a.wav`: false, `1:\a.wav`: false,
+		`\\sunucu\p\a.wav`: false, `//sunucu/p/a.wav`: false, `/\sunucu\p\a.wav`: false,
+		`\\?\C:\a.wav`: false, `\\.\C:\a.wav`: false, `//?/C:/a.wav`: false, `\??\C:\a.wav`: false,
+		`C:\NUL`: false, `C:\a.wav:akış`: false, `C:\\sunucu\a.wav`: false, `C:\..\a.wav`: false,
+	} {
+		if got := drivePath(path); got != want {
+			t.Errorf("drivePath(%q) = %v", path, got)
+		}
+	}
+}
+
+// released sunucunun ayırdığı bütün ses payını geri verdiğini doğrular.
+func released(t *testing.T, s *Server, after string) {
+	t.Helper()
+	free := 0
+	for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+		s.audio.mu.Lock()
+		free = s.audio.free
+		s.audio.mu.Unlock()
+		if free == maxAudioTotal {
+			return
+		}
+	}
+	t.Fatalf("%s: %d baytlık pay geri verilmedi", after, maxAudioTotal-free)
+}
+
+func fill(t *testing.T, s *Server) {
+	t.Helper()
+	if s.audio.take(maxAudioTotal) != nil {
+		t.Fatal("ses payı baştan boş değil")
+	}
+}
+
+var clip = app.STTRequest{Audio: audio.Clip{Samples: make([]float32, 1000)}}
+
+// Bellekte yer yokken istemci sesi göndermeden bekler, yer açılınca iş biter.
+func TestAudioWaitsForRoom(t *testing.T) {
+	lim := defaultLimits
+	lim.beat, lim.silence = 50*time.Millisecond, 700*time.Millisecond
+	s, c := start(t, fake{transcribe: func(_ context.Context, r app.STTRequest) (*app.STTResult, error) {
+		return &app.STTResult{Audio: r.Audio.Duration()}, nil
+	}}, lim)
+	fill(t, s)
+	result := make(chan error, 1)
+	go func() { _, err := c.Transcribe(context.Background(), clip); result <- err }()
+	select {
+	case err := <-result:
+		t.Fatalf("yer yokken iş bitti: %v", err)
+	case <-time.After(1500 * time.Millisecond): // yaşam iletileri istemciyi tutar
+	}
+	alive(t, c)
+	s.audio.give(maxAudioTotal)
+	if err := <-result; err != nil {
+		t.Error(err)
+	}
+	released(t, s, "bekleyen iş")
+}
+
+// Beklerken vazgeçen istemciler yer açılmasa da bağlantıları bırakır.
+func TestCancelWhileWaitingForRoom(t *testing.T) {
+	lim := defaultLimits
+	lim.beat = 50 * time.Millisecond
+	s, c := start(t, fake{}, lim)
+	fill(t, s)
+	for range maxConnections {
+		ctx, cancel := context.WithCancel(context.Background())
+		c.Connected = func() { time.AfterFunc(100*time.Millisecond, cancel) }
+		if _, err := c.Transcribe(ctx, clip); core.KindOf(err) != core.KindCanceled {
+			t.Errorf("hata = %v", err)
+		}
+		cancel()
+	}
+	c.Connected = nil
+	alive(t, c)
+	s.audio.give(maxAudioTotal)
+	released(t, s, "vazgeçen istemciler")
+}
+
+func TestCloseWhileWaitingForRoom(t *testing.T) {
+	s, c := start(t, fake{}, defaultLimits)
+	fill(t, s)
+	c.Connected = func() { time.AfterFunc(200*time.Millisecond, func() { s.Close() }) }
+	if _, err := c.Transcribe(context.Background(), clip); core.CodeOf(err) != CodeNotRunning || !NotSent(err) {
+		t.Errorf("hata = %v", err)
+	}
+	s.Close()
+}
+
+func TestAudioRoomReturned(t *testing.T) {
+	started := make(chan struct{})
+	s, c := start(t, fake{transcribe: func(ctx context.Context, r app.STTRequest) (*app.STTResult, error) {
+		switch r.Model {
+		case "hata":
+			return nil, core.Errorf(core.KindEngine, "motor hatası")
+		case "uzun":
+			close(started)
+			<-ctx.Done()
+			return nil, core.ContextError(ctx)
+		}
+		return &app.STTResult{}, nil
+	}}, defaultLimits)
+	req := clip
+	if _, err := c.Transcribe(context.Background(), req); err != nil {
+		t.Fatal(err)
+	}
+	released(t, s, "başarı")
+	req.Model = "hata"
+	if _, err := c.Transcribe(context.Background(), req); core.KindOf(err) != core.KindEngine {
+		t.Errorf("hata = %v", err)
+	}
+	released(t, s, "motor hatası")
+	req.Model = "uzun"
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() { <-started; cancel() }()
+	if _, err := c.Transcribe(ctx, req); core.KindOf(err) != core.KindCanceled {
+		t.Errorf("hata = %v", err)
+	}
+	released(t, s, "iptal")
+
+	p := dial(t, c.name)
+	if err := writeJSON(soon(p), request{Protocol: Protocol, Op: opTranscribe, STT: &sttArgs{}, Audio: 100}); err != nil {
+		t.Fatal(err)
+	}
+	var r reply
+	if data, err := readFrame(soon(p), maxReply); err != nil || json.Unmarshal(data, &r) != nil || !r.Ready {
+		t.Fatalf("hazır yanıtı = %+v, %v", r, err)
+	}
+	s.audio.mu.Lock()
+	held := maxAudioTotal - s.audio.free
+	s.audio.mu.Unlock()
+	if held != 100 {
+		t.Errorf("ayrılan pay = %d", held)
+	}
+	_, _ = soon(p).Write([]byte{1})
+	p.close()
+	released(t, s, "yarım ses")
+}
+
+// Yazıya çevirme ses gitmeden başlamaz; hata kodu bunu ayırt ettirir.
+func TestTranscribeStarted(t *testing.T) {
+	lim := defaultLimits
+	lim.silence = 200 * time.Millisecond
+	accept := func(p *pipe) {
+		_ = writeJSON(soon(p), hello{Protocol})
+		_, _ = readFrame(soon(p), maxRequest)
+	}
+	for _, x := range []struct {
+		name, code string
+		notSent    bool
+		do         func(*pipe)
+	}{
+		{"hazır demeden sustu", CodeBusy, false, func(p *pipe) { accept(p); _, _ = io.Copy(io.Discard, soon(p)) }},
+		{"hazır demeden koptu", CodeNotRunning, true, accept},
+		{"sesi alıp koptu", CodeLost, false, func(p *pipe) {
+			accept(p)
+			_ = writeJSON(soon(p), reply{Ready: true})
+			_, _ = io.ReadFull(soon(p), make([]byte, 2000))
+		}},
+		{"sesi alıp sustu", CodeLost, false, func(p *pipe) {
+			accept(p)
+			_ = writeJSON(soon(p), reply{Ready: true})
+			_, _ = io.Copy(io.Discard, soon(p))
+		}},
+	} {
+		t.Run(x.name, func(t *testing.T) {
+			c := impostor(t, lim, x.do)
+			if _, err := c.Transcribe(context.Background(), clip); core.CodeOf(err) != x.code || NotSent(err) != x.notSent {
+				t.Errorf("hata = %v (%s)", err, core.CodeOf(err))
+			}
+		})
+	}
+}
+
+// Duraklatılmış konsol gibi yavaş geri çağrılar biten işi kopmuş göstermez.
+func TestSlowCallbacks(t *testing.T) {
+	lim := defaultLimits
+	lim.linger, lim.request = 100*time.Millisecond, 200*time.Millisecond
+	_, c := start(t, fake{speak: func(_ context.Context, r app.TTSRequest) (*app.TTSResult, error) {
+		r.Progress(app.Progress{Chunk: 1, Chunks: 1})
+		return &app.TTSResult{Chunks: 1}, nil
+	}}, lim)
+	connected, steps := 0, 0
+	c.Connected = func() { time.Sleep(600 * time.Millisecond); connected++ }
+	res, err := c.Speak(context.Background(), app.TTSRequest{
+		Text: "a", Progress: func(app.Progress) { time.Sleep(600 * time.Millisecond); steps++ },
+	})
+	if err != nil || res.Chunks != 1 {
+		t.Fatalf("sonuç = %+v, %v", res, err)
+	}
+	if connected != 1 || steps != 1 { // metot dönmeden çağrılmış olmalı
+		t.Errorf("Connected %d, ilerleme %d kez", connected, steps)
 	}
 }
 

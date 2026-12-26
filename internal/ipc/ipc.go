@@ -5,8 +5,13 @@
 // içerikten oluşur; ses dışındaki içerik JSON'dur:
 //
 //	sunucu: hello
-//	istemci: request, op "transcribe" ise ardından 16 kHz mono 16 bit PCM
+//	istemci: request
+//	sunucu: op "transcribe" ise bellekte yer açılınca Ready olan reply
+//	istemci: Ready gelince uzunluksuz, request.Audio baytlık 16 kHz mono 16 bit PCM
 //	sunucu: sıfır veya daha çok ara reply, sonra Done olan tek reply
+//
+// Yazıya çevirme sesin tamamı gelmeden başlamaz; Ready'den önce kopan iş
+// kesinlikle başlamamıştır.
 //
 // İstemcinin bağlantıyı kapatması işi iptal eder. İletilerin içeriği hiçbir yere
 // yazılmaz, hata metnine konmaz.
@@ -18,6 +23,8 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"path/filepath"
+	"sync"
 	"time"
 
 	"echoink/internal/app"
@@ -25,7 +32,7 @@ import (
 
 // Protocol bağlantı sürümüdür. request, reply veya içlerindeki app türlerinin
 // JSON biçimi değişince artırılır; farklı sürümler birbirine iş vermez.
-const Protocol = 1
+const Protocol = 2
 
 // Geçici kaynak sınırları; ölçüme dayanmaz.
 const (
@@ -34,6 +41,9 @@ const (
 	maxRequest     = 1 << 20
 	maxAudio       = 128 << 20 // yaklaşık 70 dakika
 	maxReply       = 16 << 20
+	// maxAudioTotal bütün bağlantıların sesinin toplamıdır; en büyük tek iş sığar.
+	// Sunucu sesi 32 bit örnek olarak tuttuğundan bellek bunun iki katıdır.
+	maxAudioTotal = maxAudio
 )
 
 // limits bekleme süreleridir; testler kısaltır.
@@ -71,6 +81,8 @@ type request struct {
 	Speak    *speakArgs `json:"speak,omitempty"`
 	// STT transcribe'da zorunludur; status'ta verilirse sesten önceki denetim yapılır.
 	STT *sttArgs `json:"stt,omitempty"`
+	// Audio transcribe'da gönderilecek sesin bayt sayısıdır.
+	Audio int `json:"audio_bytes,omitempty"`
 }
 
 type speakArgs struct {
@@ -94,6 +106,7 @@ type sttArgs struct {
 
 // reply boşsa yalnız işin sürdüğünü bildirir.
 type reply struct {
+	Ready    bool           `json:"ready,omitempty"` // ses gönderilebilir
 	Done     bool           `json:"done,omitempty"`
 	Progress *app.Progress  `json:"progress,omitempty"`
 	Speech   *app.TTSResult `json:"speech,omitempty"`
@@ -113,7 +126,46 @@ type Status struct {
 	Engines []app.EngineStatus `json:"engines"`
 }
 
-var errTooLarge = errors.New("ileti boyut sınırını aşıyor")
+// drivePath yolun sürücü harfiyle başlayan tam bir dosya yolu olduğunu yalnız
+// metne bakarak denetler. Ağ (\\sunucu), aygıt (\\.\, \\?\, \??\) ve NUL gibi ayrılmış
+// adlar dışarıda kalır: uygulama başkasının verdiği ağ yoluna bağlanmamalıdır.
+func drivePath(path string) bool {
+	if len(path) < 4 || path[1] != ':' || path[2] != '\\' && path[2] != '/' {
+		return false
+	}
+	letter := path[0] | 0x20
+	return letter >= 'a' && letter <= 'z' && filepath.IsLocal(path[3:])
+}
+
+// budget bağlantıların ortak ses belleği payıdır.
+type budget struct {
+	mu    sync.Mutex
+	free  int
+	freed chan struct{} // give'de kapanır ve yenilenir
+}
+
+func newBudget(size int) *budget { return &budget{free: size, freed: make(chan struct{})} }
+
+// take yer varsa n baytı ayırıp nil döner; yoksa yer açılınca kapanan kanalı verir.
+func (b *budget) take(n int) <-chan struct{} {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if n > b.free {
+		return b.freed
+	}
+	b.free -= n
+	return nil
+}
+
+func (b *budget) give(n int) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.free += n
+	close(b.freed)
+	b.freed = make(chan struct{})
+}
+
+var errTooLarge =errors.New("ileti boyut sınırını aşıyor")
 
 // readFrame bir ileti okur. Bellek bildirilen boyuta göre değil gelen veriye göre
 // ayrılır.

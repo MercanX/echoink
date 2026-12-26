@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"path/filepath"
 	"runtime"
 	"sync"
 	"syscall"
@@ -36,6 +35,7 @@ type Server struct {
 	closing syscall.Handle // ctx bitince işaretlenir; bekleyen boru işlemlerini keser
 	work    sync.WaitGroup
 	once    sync.Once
+	audio   *budget
 }
 
 // Serve home veri kökü için gelen işleri arka planda service'e yaptırır. Aynı
@@ -68,7 +68,7 @@ func serve(name string, id identity, service Service, lim limits) (*Server, erro
 		}
 		pipes = append(pipes, p)
 	}
-	s := &Server{service: service, lim: lim, closing: closing}
+	s := &Server{service: service, lim: lim, closing: closing, audio: newBudget(maxAudioTotal)}
 	s.ctx, s.cancel = context.WithCancel(context.Background())
 	for _, p := range pipes {
 		s.work.Add(1)
@@ -115,7 +115,15 @@ func (s *Server) handle(p *pipe) {
 		broken = writeJSON(stream{p, p.abort, time.Now().Add(s.lim.write)}, v) != nil
 	}
 	send(hello{Protocol})
-	req, clip, err := s.receive(p)
+	req, err := s.receive(p)
+	var clip audio.Clip
+	if err == nil && req.Op == opTranscribe {
+		if err = s.reserve(req.Audio, func() bool { send(reply{}); return !broken }); err == nil {
+			defer s.audio.give(req.Audio) // iş bitmeden dönülmez
+			send(reply{Ready: true})
+			clip, err = readAudio(stream{p, s.closing, time.Now().Add(s.lim.audio)}, req.Audio)
+		}
+	}
 	if err != nil {
 		var known *core.Error
 		if errors.As(err, &known) {
@@ -163,28 +171,67 @@ func (s *Server) handle(p *pipe) {
 	<-gone
 }
 
+// reserve n baytlık sese bellekte yer açılana kadar bekler. Bu sırada düzenli
+// çağrılan alive istemciyi canlı tutar; istemci koptuysa false döner.
+func (s *Server) reserve(n int, alive func() bool) error {
+	beat := time.NewTicker(s.lim.beat)
+	defer beat.Stop()
+	for {
+		freed := s.audio.take(n)
+		if freed == nil {
+			return nil
+		}
+		select {
+		case <-freed:
+		case <-beat.C:
+			if !alive() {
+				return errAborted
+			}
+		case <-s.ctx.Done():
+			return notRunning() // iş başlamadı; istemci kendisi yapabilir
+		}
+	}
+}
+
+// readAudio n baytlık PCM'i okurken örneğe çevirir; ayrıca ham kopya tutmaz.
+func readAudio(r io.Reader, n int) (audio.Clip, error) {
+	samples := make([]float32, n/2)
+	buf := make([]byte, bufferSize)
+	for rest := samples; len(rest) > 0; {
+		part := buf[:min(len(buf), 2*len(rest))]
+		if _, err := io.ReadFull(r, part); err != nil {
+			return audio.Clip{}, err
+		}
+		for i := range len(part) / 2 {
+			rest[i] = float32(int16(binary.LittleEndian.Uint16(part[2*i:]))) / (1 << 15)
+		}
+		rest = rest[len(part)/2:]
+	}
+	return audio.Clip{Samples: samples}, nil
+}
+
 // receive isteği okur ve denetler. İstemciye bildirilecek hatalar *core.Error
 // türündedir; kopma ve süre aşımı değildir.
-func (s *Server) receive(p *pipe) (req request, clip audio.Clip, err error) {
-	bad := func() (request, audio.Clip, error) {
-		return request{}, audio.Clip{}, core.Errorf(core.KindUsage, "uygulama isteği anlamadı")
+func (s *Server) receive(p *pipe) (req request, err error) {
+	bad := func() (request, error) {
+		return request{}, core.Errorf(core.KindUsage, "uygulama isteği anlamadı")
 	}
-	large := func(err error) (request, audio.Clip, error) {
-		if err == errTooLarge {
-			err = core.Errorf(core.KindInput, "istek uygulamanın boyut sınırını aşıyor")
-		}
-		return request{}, audio.Clip{}, err
+	large := func() (request, error) {
+		return request{}, core.Errorf(core.KindInput, "istek uygulamanın boyut sınırını aşıyor")
 	}
 	data, err := readFrame(stream{p, s.closing, time.Now().Add(s.lim.request)}, maxRequest)
+	if err == errTooLarge {
+		return large()
+	}
 	if err != nil {
-		return large(err)
+		return req, err
 	}
 	var version hello
 	if json.Unmarshal(data, &version) != nil {
 		return bad()
 	}
 	if version.Protocol != Protocol {
-		return req, clip, core.CodedErrorf(CodeVersion, core.KindNotReady, "bağlantı sürümü farklı (uygulama %d, komut %d)", Protocol, version.Protocol)
+		return req, core.CodedErrorf(CodeVersion, core.KindNotReady, "bağlantı sürümü farklı (uygulama %d, komut %d)", Protocol, version.Protocol)
 	}
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
@@ -193,37 +240,30 @@ func (s *Server) receive(p *pipe) (req request, clip audio.Clip, err error) {
 	}
 	switch req.Op {
 	case opSpeak:
-		if req.Speak == nil || req.STT != nil {
+		if req.Speak == nil || req.STT != nil || req.Audio != 0 {
 			return bad()
 		}
 		// Göreli yol uygulamanın klasörüne göre çözülürdü.
-		if o := req.Speak.Output; o != "" && !filepath.IsAbs(o) {
-			return req, clip, core.Errorf(core.KindUsage, "çıktı yolu tam yol olmalı")
+		if o := req.Speak.Output; o != "" && !drivePath(o) {
+			return req, core.Errorf(core.KindUsage, "çıktı yolu sürücü harfiyle başlayan tam yol olmalı")
 		}
 	case opTranscribe, opStatus:
-		if req.Speak != nil || req.Op == opTranscribe && req.STT == nil {
+		if req.Speak != nil || req.Op == opTranscribe && req.STT == nil || req.Op == opStatus && req.Audio != 0 {
 			return bad()
 		}
 		if a := req.STT; a != nil && (a.Threads < 0 || a.Threads > runtime.NumCPU() || a.Timeout < 0) {
-			return req, clip, core.Errorf(core.KindUsage, "iş parçacığı sayısı veya zaman aşımı geçersiz")
+			return req, core.Errorf(core.KindUsage, "iş parçacığı sayısı veya zaman aşımı geçersiz")
 		}
-	default:
-		return req, clip, core.Errorf(core.KindUsage, "bu işlem uygulama bağlantısından yapılamaz")
-	}
-	if req.Op == opTranscribe {
-		pcm, err := readFrame(stream{p, s.closing, time.Now().Add(s.lim.audio)}, maxAudio)
-		if err != nil {
-			return large(err)
-		}
-		if len(pcm)%2 != 0 {
+		if req.Audio < 0 || req.Audio%2 != 0 {
 			return bad()
 		}
-		clip.Samples = make([]float32, len(pcm)/2)
-		for i := range clip.Samples {
-			clip.Samples[i] = float32(int16(binary.LittleEndian.Uint16(pcm[2*i:]))) / (1 << 15)
+		if req.Audio > maxAudio {
+			return large()
 		}
+	default:
+		return req, core.Errorf(core.KindUsage, "bu işlem uygulama bağlantısından yapılamaz")
 	}
-	return req, clip, nil
+	return req, nil
 }
 
 func (s *Server) run(ctx context.Context, req request, clip audio.Clip, progress chan<- app.Progress) reply {

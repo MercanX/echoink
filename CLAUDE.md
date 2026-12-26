@@ -4,10 +4,10 @@ Windows için yerel konuşma-yazı (STT), yazı-ses (TTS) ve izinli ses klonlama
 
 ## Mevcut durum
 - ECH-001 bitti: Go çekirdek, `doctor` ve Lab iskeleti çalışıyor.
-- ECH-002 sürüyor: whisper.cpp ve dokuz model gerçek motorla çalışıyor ve ölçüldü; Türkçe doğruluk ve gerçek mikrofon NOT RUN.
+- ECH-002 sürüyor: whisper.cpp ve dokuz model gerçek motorla çalışıyor ve ölçüldü; gerçek mikrofonla Türkçe dikte çalıştı, doğruluk (WER/CER) NOT RUN.
 - ECH-003 sürüyor: Chatterbox worker'ı RTX 2060'ta TR/FR/EN ses üretti; CPU'da aralıklı çökme var, izinli ses örneğiyle profil NOT RUN.
-- ECH-005 sürüyor: Windows masaüstü uygulaması derleniyor ve testleri geçiyor; gerçek kısayol, mikrofon, tepsi ve metin aktarımı NOT RUN.
-- ECH-006 sürüyor: CLI komutları, ses profilleri ve ortak servis (`internal/app`) çalışıyor; açık uygulamaya iletme (IPC) yok.
+- ECH-005 sürüyor: Windows masaüstü uygulamasında kısayol, dikte, seslendirme, Not Defteri'ne yapıştırma, kilit ve uyku gerçek kullanımda çalıştı; diğer uygulamalar, çıkışta süreç kalmaması ve arayüz dili değişimi NOT RUN.
+- ECH-006 sürüyor: CLI komutları, ses profilleri ve ortak servis (`internal/app`) çalışıyor; açık uygulamaya iletme (IPC) masaüstüne bağlandı ve taklitle test edildi, gerçek uygulamayla NOT RUN.
 
 "Devam" denince önce [docs/session-last.md](docs/session-last.md) okunur.
 

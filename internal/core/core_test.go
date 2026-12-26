@@ -39,6 +39,7 @@ func TestMain(m *testing.M) {
 		os.Stdout.WriteString("SON")
 	case "tree": // torun süreç açar, PID'sini yazar ve bekler
 		child := exec.Command(os.Args[0], "helper:sleep")
+		child.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: createNoWindow}
 		if err := child.Start(); err != nil {
 			os.Exit(9)
 		}

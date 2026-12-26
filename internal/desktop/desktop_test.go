@@ -50,6 +50,15 @@ type rig struct {
 	clip     audio.Clip // durdurulan kaydın sonucu
 	sent     []string
 	sendErr  error
+	top      map[uintptr]uintptr // üst düzey pencereye verilen son ShowWindow komutu
+	fronted  int                 // öne alma ve odak istekleri
+}
+
+// takeShown pencerenin gösterilmesi istendiyse true döner ve isteği siler.
+func (r *rig) takeShown(h uintptr) bool {
+	shown := r.top[h] != 0
+	delete(r.top, h)
+	return shown
 }
 
 // newRig mikrofon yerine durdurulana veya iptal edilene kadar bekleyen kayıt koyar.
@@ -218,7 +227,7 @@ func TestLocales(t *testing.T) {
 		t.Errorf("anahtar sayısı %d / %d", len(tr), len(en))
 	}
 	keys := regexp.MustCompile(`"((?:tab|dictate|speak|voices|words|models|settings|lab|mode|device|lang|tray|status|check|confirm|need|why|hotkey|error|app)\.[a-z_]+)"`)
-	for _, file := range []string{"ui_windows.go", "pages_windows.go", "layout.go"} {
+	for _, file := range []string{"ui_windows.go", "pages_windows.go", "remote_windows.go", "layout.go"} {
 		src, err := os.ReadFile(file)
 		if err != nil {
 			t.Fatal(err)
@@ -270,6 +279,7 @@ func TestLayoutFitsWithoutOverlap(t *testing.T) {
 
 // hiddenUI gerçek ama gizli pencere kurar; kısayol, tepsi, pano, mikrofon ve
 // açılış kaydına dokunmaz. Kayıt ve yazıya çevirme rig'in taklitleridir.
+// Gösterme ve öne alma istekleri rig'e yazılır; ekrana pencere çıkmaz.
 func hiddenUI(t *testing.T, s fakeSTT) (*ui, *rig) {
 	t.Helper()
 	runtime.LockOSThread()
@@ -283,6 +293,9 @@ func hiddenUI(t *testing.T, s fakeSTT) (*ui, *rig) {
 		t.Fatal(err)
 	}
 	r := newRig(s)
+	r.top = map[uintptr]uintptr{}
+	u.showTop = func(h, cmd uintptr) { r.top[h] = cmd }
+	u.toFront = func() { r.fronted++ }
 	u.dict.stt, u.dict.record, u.dict.send = s, r.d.record, r.d.send
 	u.microphones = func() ([]audio.Device, error) {
 		return []audio.Device{{ID: "a", Name: "Masa"}, {ID: "b", Name: "Kulaklık"}}, nil
@@ -292,6 +305,9 @@ func hiddenUI(t *testing.T, s fakeSTT) (*ui, *rig) {
 		return nil
 	}
 	t.Cleanup(func() {
+		if onScreen(u.hwnd) || onScreen(u.overlay) {
+			t.Error("test ekranda pencere açtı")
+		}
 		u.shutdown()
 		procDestroyWindow.Call(u.hwnd)
 		active = nil
@@ -311,7 +327,7 @@ func eventually(t *testing.T, what string, ok func() bool) {
 // Kısayol, önceki kaydın sonucu arayüzde işlenmeden yeniden basılırsa yeni
 // kayıt sürmelidir.
 func TestRestartBeforePreviousResultIsHandled(t *testing.T) {
-	u, _ := hiddenUI(t, fakeSTT{text: "birinci"})
+	u, r := hiddenUI(t, fakeSTT{text: "birinci"})
 	inState := func(s state) func() bool { return func() bool { return u.dict.current() == s } }
 	press := func() {
 		if !u.dict.start(nil, false) {
@@ -326,7 +342,9 @@ func TestRestartBeforePreviousResultIsHandled(t *testing.T) {
 	press()
 	eventually(t, "ikinci kayıt", inState(recording))
 	u.runPosted()
-	showWindow(u.hwnd, false)
+	if !r.takeShown(u.hwnd) || !r.takeShown(u.overlay) {
+		t.Error("ilk metin veya süren kaydın göstergesi gösterilmedi")
+	}
 	if !u.holding || u.dict.stopping {
 		t.Error("eski sonuç yeni kaydı bitirdi")
 	}
@@ -506,7 +524,7 @@ func TestSettingsKeepOtherChangesAndReset(t *testing.T) {
 }
 
 func TestHiddenWindow(t *testing.T) {
-	u, _ := hiddenUI(t, fakeSTT{})
+	u, r := hiddenUI(t, fakeSTT{})
 	u.settings = app.Settings{Language: "fr", STTModel: "base", TTSDevice: "cpu"}
 	u.voices = []app.Voice{{Name: "Bozuk", Problem: "x"}, {Name: "Şule", Language: "tr"}}
 	u.settings.Voice = "Şule"
@@ -519,7 +537,9 @@ func TestHiddenWindow(t *testing.T) {
 	}
 
 	u.onDictation(event{Text: "İlk satır\nikinci 😀", SendErr: winint.ErrTargetChanged})
-	showWindow(u.hwnd, false)
+	if !r.takeShown(u.hwnd) {
+		t.Error("gönderilemeyen metin için pencere gösterilmedi")
+	}
 	if got := getText(u.ctl[idPreview]); got != "İlk satır\nikinci 😀" {
 		t.Errorf("önizleme %q", got)
 	}

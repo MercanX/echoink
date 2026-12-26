@@ -1,6 +1,6 @@
 # Ürün kapsamı ve kabul ölçütleri
 
-Durum: planlanan tasarım; henüz uygulanmadı.
+Durum: hedeflenen kapsam; uygulanan ve denenenler [son oturumda](session-last.md) ve [görevlerdedir](tasks/README.md).
 
 ## Konuşmadan metne (STT)
 

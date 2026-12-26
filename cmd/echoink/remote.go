@@ -26,6 +26,8 @@ type forwarder struct {
 	a      *app
 	local  *service.App
 	remote *ipc.Client // nil ise iş bu süreçte çalışır
+	// recorded işin sesi yeni kaydedildiyse doğrudur; hata dönmek kaydı kaybettirir.
+	recorded bool
 }
 
 func (a *app) forwarder(s *service.App, local bool) *forwarder {
@@ -50,17 +52,20 @@ func (a *app) forwarder(s *service.App, local bool) *forwarder {
 	return f
 }
 
-// do fn'i uygulamayla, iş ona hiç gitmediyse bu süreçte çalıştırır. Gönderilmiş
-// iş yeniden çalıştırılmaz.
+// do fn'i uygulamayla, iş orada hiç başlamadıysa bu süreçte çalıştırır. Başlamış
+// olabilecek iş yeniden çalıştırılmaz. Yanıt vermeyen uygulamada yalnız yeni kayıt
+// yerelde çalışır.
 func (f *forwarder) do(fn func(engine) error) error {
 	if f.remote != nil {
 		err := fn(f.remote)
-		if !ipc.NotSent(err) {
+		switch code := core.CodeOf(err); {
+		case code == ipc.CodeBusy && f.recorded:
+			fmt.Fprintln(f.a.err, "Uyarı: açık uygulama yanıt vermiyor; kayıt kaybolmasın diye iş bu komutta çalışıyor.")
+		case !ipc.NotSent(err):
 			return err
-		}
-		if core.CodeOf(err) == ipc.CodeNotRunning {
+		case code == ipc.CodeNotRunning:
 			fmt.Fprintln(f.a.err, "Echoink uygulaması açık değil; iş bu komutta çalışıyor.")
-		} else {
+		default:
 			fmt.Fprintf(f.a.err, "Uyarı: %v; iş bu komutta çalışıyor.\n", err)
 		}
 		f.remote = nil

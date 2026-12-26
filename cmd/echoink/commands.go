@@ -111,6 +111,7 @@ func (a *app) stt(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	jobs.recorded = *rec
 	var r *service.STTResult
 	if err := jobs.do(func(e engine) (err error) { r, err = e.Transcribe(ctx, req); return err }); err != nil {
 		return err
