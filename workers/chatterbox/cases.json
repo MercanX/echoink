@@ -1,0 +1,8 @@
+[
+  { "name": "tr_kisa", "language": "tr", "text": "Merhaba, ben Echoink. Yazdığınız metni bu bilgisayarda sese çeviriyorum." },
+  { "name": "tr_sayi_tarih", "language": "tr", "text": "Toplantı 29 Ekim 2026 Perşembe günü saat 14.30'da başlayacak. Toplam 1250 kişi davetli, bilet 349,90 lira." },
+  { "name": "tr_teknik", "language": "tr", "text": "GitHub üzerindeki pull request onaylanınca Docker image otomatik olarak build ediliyor, ardından Windows sunucusuna deploy ediliyor." },
+  { "name": "tr_uzun", "language": "tr", "text": "Sabah ofise geldiğimde ilk iş olarak gece çalışan testlerin sonucuna baktım. Üç yüz kırk iki testten yalnız ikisi başarısız olmuştu. Birinci hata, tarih biçimiyle ilgiliydi: sunucu 26.12.2026 beklerken istemci farklı bir biçim gönderiyordu. İkinci hata ise bellek sınırıydı; model yüklenirken yaklaşık altı gigabayt gerekiyordu. Kemal'e durumu anlattım, birlikte küçük bir düzeltme yazdık. Öğleden sonra API yanıtlarını yeniden ölçtük ve gecikmenin yüzde on beş azaldığını gördük. Akşam olmadan sürüm notlarını hazırladım, değişiklikleri gözden geçirdim ve yarınki yayın için kontrol listesini güncelledim." },
+  { "name": "fr_kisa", "language": "fr", "text": "Bonjour, je suis Echoink. La réunion commencera le 29 octobre à quatorze heures trente." },
+  { "name": "en_kisa", "language": "en", "text": "Hello, this is Echoink. The meeting starts on October 29th at half past two." }
+]

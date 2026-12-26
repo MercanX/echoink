@@ -1,0 +1,7 @@
+# Echoink Chatterbox çalışma ortamının doğrudan bağımlılıkları (Windows x64, Python 3.11).
+# Kilit dosyası bu listeden üretilir:
+#   uv pip compile requirements.in --python-version 3.11 --python-platform x86_64-pc-windows-msvc ^
+#     --torch-backend cu124 --generate-hashes --override overrides.txt -o requirements.lock
+# Kaynaklar yalnız resmî: github.com/resemble-ai arşivleri, pypi.org, download.pytorch.org.
+chatterbox-tts @ https://github.com/resemble-ai/chatterbox/archive/ab55923c27757c90cfcc407baa57dc25a7d25217.tar.gz
+resemble-perth @ https://github.com/resemble-ai/Perth/archive/ff1c8ac55a976971245cdd53c18d6131ca00d993.tar.gz

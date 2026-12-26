@@ -37,3 +37,13 @@ Chatterbox çok dilli ses üretimi ve referans sesle klonlama sunar. Türkçe, F
 **Önemli risk:** Resmî GitHub açıklaması, Ağustos 2026 itibarıyla araştırma projesinin bakımının durdurulduğunu bildiriyor. Kullanımı yasaklanmış değildir; ancak yeni düzeltmeler ve destek garanti edilmez. Geliştirme ortamı Python 3.11/Debian 11 olarak belgelenmiştir. Windows'ta Python/PyTorch ve CPU/GPU uyumluluğu gerçek kurulumla doğrulanmalıdır. Resmî Windows desteği veya belirli donanımda çalışması doğrulanmış kabul edilemez.
 
 Sürümü, commit'i, model revizyonunu ve transitive bağımlılıkları sabitle. Çalışan kurulumun yeniden üretilebilir olmasını sağla. Sonradan motor değişikliği gerektiğinde ana uygulama etkilenmemelidir.
+
+### Windows'ta doğrulanan durum (2026-12-26, ECH-003)
+
+Sabitlenen sürüm [karar kaydında](../project-decisions.md), sayılar [Lab](../lab.md#tts-ölçümü-2026-12-26) belgesinde, worker sözleşmesi [worker README](../../workers/chatterbox/README.md) içinde.
+
+- RTX 2060 (6 GB): TR, FR, EN ve 3 parçalı uzun metin üretildi; denenen çağrılarda çökme görülmedi.
+- CPU: torch'un varsayılan iş parçacığı sayısıyla worker aralıklı olarak `0xC0000005` (erişim ihlali) ile kapandı. Worker CPU'da tek iş parçacığı kullanır; bu ayarda çökme görülmedi, fakat kök neden bilinmiyor. Go tarafı worker'ın her an kapanabileceğini varsaymalıdır.
+- CPU üretimi sesten çok daha yavaştır (RTF 14–17); etkileşimli kullanım için uygunluğu proje sahibinin kararıdır.
+- Model yüklemesi `load` sırasında iptal edilemez.
+- Sayı ve tarih için ayrı bir Türkçe normalizasyon katmanı eklenmedi; telaffuz dinlenerek değerlendirilecek.

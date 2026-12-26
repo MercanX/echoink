@@ -1,6 +1,6 @@
 # Echoink Lab
 
-Durum: ortam, STT ve rapor bölümleri [CLI](architecture/cli.md) olarak yazıldı (GPU seçimi yok, yalnız CPU); dokuz model tek İngilizce örnekle ölçüldü ([sonuçlar](#stt-ölçümü-2026-12-26)), Türkçe ölçüm NOT RUN. TTS, metin aktarımı ve ekranlar planlı.
+Durum: ortam, STT ve rapor bölümleri [CLI](architecture/cli.md) olarak yazıldı (GPU seçimi yok, yalnız CPU); dokuz model tek İngilizce örnekle ölçüldü ([sonuçlar](#stt-ölçümü-2026-12-26)), Türkçe ölçüm NOT RUN. TTS [worker ölçüm betiğiyle](#tts-ölçümü-2026-12-26) ölçüldü; `echoink lab` TTS komutu, metin aktarımı ve ekranlar planlı.
 
 Lab, üretim arayüzünden ayrı ve deneysel bir modüldür. Amacı tahmin yürütmek değil, onaylı motorları gerçek Windows ortamında ölçmektir. Sahte veri veya başarılıymış gibi çalışan simülasyon kullanma.
 
@@ -63,3 +63,56 @@ Koşullar:
 
 - WER/CER: NOT RUN (referans metin verilmedi). VRAM: N/A.
 - Bulgu: konuşma içermeyen hafif gürültüde (5 sn, genlik 0,005) motor "[Bell]" metnini üretti. Sessizlik denetimi yalnız 0,001 eşiğinin altını reddeder; eşik gerçek mikrofon kayıtlarıyla değerlendirilecek.
+
+## TTS ölçümü (2026-12-26)
+
+Koşullar:
+- Ortam: Windows 10 22H2 (19045), Ryzen 5 3500 (6 çekirdek), 16 GB RAM, RTX 2060 6 GB (sürücü 560.94). Python 3.11.9, torch 2.6.0+cu124. Sürümler [karar kaydında](project-decisions.md).
+- Araç: `workers/chatterbox/measure.py`, metinler `cases.json`, `seed` 42. Komutlar [worker README](../workers/chatterbox/README.md) içinde.
+- "İlk" süreçteki ilk üretimdir, model yüklemesi ayrıdır; disk önbelleği temizlenmedi. Diğer uygulamalar açıktı ve boş RAM koşudan koşuya değişti. Her satır tek koşudur.
+- RTF = üretim süresi / ses süresi. Motor parça parça ses vermez; ilk ses gecikmesi bütün üretimi kapsar.
+- Tepe RAM süreç çalışma kümesi, VRAM `torch.cuda.max_memory_reserved`.
+
+### GPU (RTX 2060)
+
+| Metin | Ses sn | Üretim sn | RTF |
+|---|---:|---:|---:|
+| TR sayı ve tarih (ilk) | 10,08 | 23,31 | 2,31 |
+| TR teknik | 7,60 | 9,24 | 1,22 |
+| TR uzun (606 karakter, 3 parça) | 32,94 | 33,98 | 1,03 |
+| TR kısa | 4,08 | 5,09 | 1,25 |
+| FR kısa | 4,64 | 5,28 | 1,14 |
+| EN kısa | 5,72 | 6,29 | 1,10 |
+
+- Başka koşu, TR kısa: ilk 12,08 sn (RTF 2,96); 3 sıcak tekrar 3,93–4,81 sn (RTF 0,96–1,18).
+- Model yükleme (import + özet denetimi + yükleme): 36–87 sn, 3 ölçüm.
+- Tepe RAM 4451–4958 MB; ayrılan VRAM 3364–3964 MB.
+- İptal: 0,002 sn içinde `canceled`, çıktı ve geçici dosya kalmadı; sonraki üretim çalıştı.
+
+### CPU, tek iş parçacığı (worker varsayılanı)
+
+| Metin | Ses sn | Üretim sn | RTF | Tekrar |
+|---|---:|---:|---:|---:|
+| TR kısa, ilk | 4,84 | 75,3–78,7 | 15,6–16,3 | 2 |
+| TR kısa, sıcak | 4,84 | 67,7–74,7 | 14,0–15,4 | 4 |
+| FR kısa | 5,04 | 74,4 | 14,8 | 1 |
+| EN kısa | 5,32 | 76,7 | 14,4 | 1 |
+| TR uzun (3 parça) | 36,98 | 634,2 | 17,2 | 1 |
+
+- Model yükleme 38–138 sn (3 ölçüm). Tepe RAM 5126–6165 MB; ayrılan bellek (commit) yaklaşık 8950 MB.
+- İptal 0,05 sn; sonraki üretim 75,9 sn ile çalıştı; kapanış 0 koduyla.
+- Sayı/tarih ve teknik metin CPU'da NOT RUN.
+
+### CPU, torch varsayılanı (6 iş parçacığı): PASS değil
+
+| Süreç | Başarılı çağrı (üretim sn) | Sonuç |
+|---|---|---|
+| 1 | 76,0 | tek çağrı istendi, geçti |
+| 2 | 58,4 | 2. çağrıda çöktü |
+| 3 | 64,0 ve 47,1 | 3. çağrıda çöktü |
+| 4 | – | 1. çağrıda çöktü |
+
+Çökme kodu `0xC0000005`. Windows uygulama olay günlüğünde kayıt bulunamadı; hatalı modül N/A. Tek iş parçacığında 3 süreçte 10 başarılı üretim isteğinde çökme görülmedi. Bu, kök neden kanıtı veya kararlılık güvencesi değildir.
+
+### NOT RUN
+İzinli ses örneğiyle klonlama ve benzerlik; dinleme (anlaşılırlık, telaffuz, kelime kaybı); ağ fiziksel olarak kesikken deneme (yalnız süreç içi ağ engeli ve çevrimdışı modla denendi); CUDA yokken `load`; ikinci makinede kurulum.

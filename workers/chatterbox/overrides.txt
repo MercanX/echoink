@@ -1,0 +1,8 @@
+# gradio yalnız Chatterbox'ın örnek web arayüzleri içindir; kitaplık onu içe aktarmaz.
+# Kurulmaz: büyük, ağ sunucusu ve kullanım ölçümü (telemetri) içerir.
+gradio ; sys_platform == "never"
+# pykakasi GPL-3.0'dır ve yalnız Japonca için, hata yakalanarak içe aktarılır.
+# Echoink TR/FR/EN kullanır; GPL bağımlılığı kurulmaz.
+pykakasi ; sys_platform == "never"
+# Depodaki pyproject Perth'i "master" dalından ister; sabit commit kullanılır.
+resemble-perth @ https://github.com/resemble-ai/Perth/archive/ff1c8ac55a976971245cdd53c18d6131ca00d993.tar.gz

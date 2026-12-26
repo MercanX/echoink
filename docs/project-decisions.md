@@ -47,6 +47,22 @@ Biçim: tarih, karar, gerekçe, onaylayan. Yeni kararlar sona eklenir.
 - Risk: Paketten çıkan tek tek dosyaların özetleri için yayımlanmış değer yok; indirme sırasında, özeti doğrulanan paketten hesaplandı.
 - Onaylayan: geliştirici (teknik); proje sahibi onayı yok
 
+## 2026-12-26 — Chatterbox ortamının sabitlenmesi (ECH-003)
+- Karar:
+  - Motor: `resemble-ai/chatterbox` commit `ab55923c27757c90cfcc407baa57dc25a7d25217` (paket sürümü 0.1.7). PyPI'daki 0.1.7 çok dilli V3'ten önce yayımlandığı için depo arşivi kullanılır.
+  - Model: `ResembleAI/chatterbox` revizyon `5bb1f6ee58e50c3b8d408bc82a6d3740c2db6e18`, T3 v3; yalnız beş dosya. Özetler `workers/chatterbox/model.json` içindedir ve Hugging Face LFS kimlikleriyle eşleşti.
+  - Çalıştırıcı: python.org Python 3.11.9 gömülü paketi (imza "Python Software Foundation", geçerli). 3.11.9, ikili dağıtımı olan son 3.11 sürümüdür.
+  - Paketler: `workers/chatterbox/requirements.lock` (özetli). torch ve torchaudio 2.6.0+cu124 (download.pytorch.org); tek ortam hem CPU hem GPU çalıştırır. Kurulum aracı uv.
+  - `resemble-perth` depodaki gibi `master` yerine commit `ff1c8ac55a976971245cdd53c18d6131ca00d993` ile sabitlenir.
+- Kurulmayanlar: `gradio` (yalnız örnek web arayüzü), `pykakasi` (GPL-3.0; yalnız Japonca). `spacy-pkuseg` kurulur ama worker yüklemez (Çince modelini ağdan indirir).
+- Lisanslar (paket üst verisinden; metinler okunmadı, dağıtımdan önce ECH-007'de okunmalı):
+  - Chatterbox kodu ve modeli, Perth: MIT. Python: PSF. uv: MIT/Apache-2.0.
+  - Doğrudan kullanılan ana bağımlılıklar: torch, torchaudio, scikit-learn, scipy, numpy, soundfile (BSD); transformers, diffusers, tokenizers, huggingface-hub, safetensors (Apache-2.0); librosa (ISC); conformer, omegaconf, pyloudnorm, s3tokenizer, spacy-pkuseg (MIT/BSD/Apache-2.0).
+  - Dikkat: `soxr` LGPL-2.1+; `certifi` ve `tqdm` MPL-2.0 içerir. Diğer geçişli paketler MIT, BSD, Apache-2.0, ISC veya PSF; `llvmlite` üst verisinde lisans alanı yok.
+- CPU'da worker varsayılan olarak tek iş parçacığı kullanır: torch varsayılanıyla 4 süreçten 3'ü `0xC0000005` ile çöktü, tek iş parçacığında görülmedi (kök neden bilinmiyor, [Lab](lab.md#tts-ölçümü-2026-12-26)).
+- Risk: Chatterbox deposunun bakımı durdurulmuş olarak bildiriliyor ([Motorlar](architecture/engines.md#chatterbox)).
+- Onaylayan: geliştirici (teknik); proje sahibi onayı yok
+
 ## Açık kararlar
 
 | Konu | Ne zaman |

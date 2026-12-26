@@ -5,6 +5,7 @@ Windows için yerel konuşma-yazı (STT), yazı-ses (TTS) ve izinli ses klonlama
 ## Mevcut durum
 - ECH-001 bitti: Go çekirdek, `doctor` ve Lab iskeleti çalışıyor.
 - ECH-002 sürüyor: whisper.cpp ve dokuz model gerçek motorla çalışıyor ve ölçüldü; Türkçe doğruluk ve gerçek mikrofon NOT RUN.
+- ECH-003 sürüyor: Chatterbox worker'ı RTX 2060'ta TR/FR/EN ses üretti; CPU'da aralıklı çökme var, izinli ses örneğiyle profil NOT RUN.
 
 "Devam" denince önce [docs/session-last.md](docs/session-last.md) okunur.
 
@@ -44,6 +45,11 @@ go test ./...
 ```
 
 Testler mikrofonu açmaz; motor yerine taklit süreç kullanır, gerçek whisper.cpp sonucu sayılmaz.
+
+Chatterbox worker testleri (gerçek motor yüklenmez; kurulum: [worker README](workers/chatterbox/README.md)):
+```powershell
+& "$env:LOCALAPPDATA\Echoink\runtimes\chatterbox\python\python.exe" workers\chatterbox\tests\test_worker.py
+```
 
 Kurulu motorla isteğe bağlı test (konuşma içeren bir WAV gerekir; verilmezse atlanır):
 ```powershell
