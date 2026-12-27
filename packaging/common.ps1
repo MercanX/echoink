@@ -333,6 +333,13 @@ public static class EchoinkNative {
     return $real.TrimEnd('\') + $rest
 }
 
+# Yol klasorun kendisi mi veya icinde mi (gercek hedeflere gore)?
+function Test-Inside([string]$Path, [string]$Root) {
+    $a = (Get-RealPath $Path).TrimEnd('\') + '\'
+    $b = (Get-RealPath $Root).TrimEnd('\') + '\'
+    return $a.StartsWith($b, [StringComparison]::OrdinalIgnoreCase)
+}
+
 # Iki klasor ayni mi veya biri digerinin icinde mi (gercek hedeflere gore)?
 function Test-Nested([string]$First, [string]$Second) {
     $a = (Get-RealPath $First).TrimEnd('\') + '\'

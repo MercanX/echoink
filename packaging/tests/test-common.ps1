@@ -97,6 +97,9 @@ try {
     Check 'ayri klasorler gecer' (-not (Test-Nested "$work\program" $dataDir))
     Check 'ortak on ekli kardes klasor gecer' (-not (Test-Nested "$dataDir-2" $dataDir))
     Check 'olmayan yollar' (Test-Nested "$work\yok\a\b" "$work\YOK\a")
+    Check 'junction ile verilen klasorun icinden calisma yakalanir' (Test-Inside "$dataDir\alt" $link)
+    Check 'junction uzerinden calisma da yakalanir' (Test-Inside "$link\alt" $dataDir)
+    Check 'ust klasor icerde sayilmaz' (-not (Test-Inside $work $dataDir))
     Check 'surucu koku altindaki olmayan yol' ((Get-RealPath 'C:\boyle-bir-klasor-yok-g28') -eq 'C:\boyle-bir-klasor-yok-g28')
 
     Write-Host '--- Assert-NotRunning (taklit surec listesi)'

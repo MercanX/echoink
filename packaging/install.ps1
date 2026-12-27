@@ -26,7 +26,7 @@ $staging = "$target.yeni-$run"
 $previous = "$target.eski-$run"
 $leftovers = @(Find-Previous $target)
 foreach ($dir in @($target) + $leftovers) {
-    if ("$PSScriptRoot\".StartsWith("$dir\", [StringComparison]::OrdinalIgnoreCase)) {
+    if (Test-Inside $PSScriptRoot $dir) {
         throw "install.ps1 kurulu klasorden degil, acilmis paket klasorunden calistirilir: $PSScriptRoot"
     }
 }

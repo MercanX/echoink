@@ -118,7 +118,33 @@ Art arda üç koşu, mevcut kod (sn):
 - İyileşme görülmediği için kod değiştirilmedi. Eşzamanlı yöntemde içe aktarma yavaşladı; iki işin aynı diski beklemesi tahmindir.
 - Özet hesabı tek başına darboğaz değil: bellekteki 1 GiB 0,57 sn sürdü. Süre dosya okumasında.
 - Derlenmiş Python dosyaları (`.pyc`) yokken içe aktarma 50,92 sn (1 koşu), varken 9,37–9,60 sn (2 koşu). Bu makinede dosyalar mevcut. Worker `-B` ile açıldığı için eksik olanı kendisi yazmaz; onları kurulumun içe aktarma denetimi üretir.
-- Ağırlıkların yüklenmesi (`from_local`), CUDA yüklemesi ve ses üretimi: NOT RUN (ekran kartı dolu, boş RAM yetersiz).
+- Ağırlıkların yüklenmesi (`from_local`), CUDA yüklemesi ve ses üretimi bu koşuda NOT RUN; sonraki ölçüm aşağıda.
+
+### Tam yükleme, CUDA (2026-12-27)
+
+Echoink kapalı, her satır yeni süreç, disk önbelleği temizlenmedi. RTX 2060, torch 2.6.0+cu124, Ryzen 5 3500, 16 GB RAM.
+
+Önceki kod, `measure.py` (sn, MB). "Yükleme" chatterbox içe aktarımını ve `from_local`'ı kapsar.
+
+| Koşu | torch | Doğrulama | Yükleme | Toplam | Tepe RAM | Ayrılan VRAM |
+|---|---:|---:|---:|---:|---:|---:|
+| 1 (ilk) | 2,19 | 12,16 | 31,42 | 45,78 | 4819 | 3324 |
+| 2 | 2,65 | 3,81 | 23,55 | 30,01 | 4793 | 3324 |
+| 3 | 3,09 | 4,22 | 28,86 | 36,16 | 4822 | 3324 |
+
+`from_local` kırılımı (tek koşu, 15,2 sn; çalışırken sarmalanarak): T3 kurma 5,53, `s3gen.pt` okuma 4,00, S3Gen kurma 2,71, T3 ve S3 ağırlıklarını aktarma ve ekran kartına taşıma toplam yaklaşık 2,1. Ayrı bir cProfile koşusunda (profil yüküyle) yaklaşık 7,35 sn, dosyadan hemen sonra üzerine yazılan rastgele başlangıç ağırlıklarına gitti.
+
+Değişiklik: `from_local` sırasında `torch.nn.init` rastgele doldurmaları atlanıyor. Yalnız `engine.load`, önce/sonra dönüşümlü 3'er koşu; ortanca (en az–en çok), sn:
+
+| Kod | Yükleme | Toplam |
+|---|---:|---:|
+| Önce | 21,39 (19,20–24,50) | 27,12 (24,83–30,48) |
+| Sonra | 12,97 (11,98–13,11) | 18,61 (17,45–18,99) |
+
+- Sabit revizyonda 2883 tensör (parametre, buffer, tensör öznitelik) iki yöntemde aynı. Model veya torch sürümü değişirse bu karşılaştırma yinelenmeli.
+- Değişiklikten sonra worker ile 3 koşu: toplam 17,28 / 22,59 / 23,88 sn; Türkçe cümle üretildi (4,08 sn ses). Tepe RAM 4844–4905 MB, öncekinden (4793–4822) biraz yüksek; dönüşümlü ölçülmedi.
+- Kapanışta worker süreci kalmadı, VRAM boşaldı.
+- CPU yüklemesi ve dinleme değerlendirmesi: NOT RUN.
 
 ### CPU, tek iş parçacığı (worker varsayılanı)
 

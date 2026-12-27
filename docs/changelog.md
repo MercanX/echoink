@@ -1,6 +1,7 @@
 # Değişiklik kaydı
 
 ## Yayınlanmadı
+- 2026-12-27: Chatterbox yüklemesinde üzerine yazılan rastgele başlangıç ağırlıkları atlanıyor; CUDA'da `engine.load` ortancası 27,1 sn'den 18,6 sn'ye indi ([Lab](lab.md#tam-yükleme-cuda-2026-12-27)). `install.ps1` kurulu klasörden çalıştırılma denetimini gerçek yolla yapıyor. Kurulum denemesi yarım ([paketleme](../packaging/README.md)).
 - 2026-12-26: Belge düzeni, ECH-001 – ECH-008 görev dosyaları, boş klasör iskeleti ve `.gitignore` oluşturuldu; git deposu GitHub adresine bağlandı. Uygulama kodu yok.
 - 2026-12-26: `Echoink-PROJECT.md` içeriği `docs/` altındaki konu belgelerine taşındı ve dosya kaldırıldı.
 - 2026-12-26: Go çekirdek, `echoink doctor`, `lab stt` ve `lab export` komutları eklendi (ECH-001). whisper.cpp adapter'ı, WAV ve mikrofon girdisi, WER/CER yazıldı (ECH-002 sürüyor).

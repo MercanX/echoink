@@ -11,12 +11,14 @@ import queue
 import sys
 import tempfile
 import threading
+import types
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from chunking import split_text  # noqa: E402
+from engine import RANDOM_INITS, skip_random_init  # noqa: E402
 from errors import WorkerError  # noqa: E402
 from worker import Server  # noqa: E402
 
@@ -58,6 +60,21 @@ class SplitTextTest(unittest.TestCase):
 
     def test_whitespace_only(self):
         self.assertEqual(split_text("  \n "), [])
+
+
+class SkipRandomInitTest(unittest.TestCase):
+    def test_skips_inside_and_restores_even_on_error(self):
+        def original(tensor, *args):
+            return "dolduruldu"
+
+        init = types.SimpleNamespace(**{name: original for name in RANDOM_INITS})
+        with self.assertRaises(RuntimeError):
+            with skip_random_init(init):
+                for name in RANDOM_INITS:
+                    self.assertEqual(getattr(init, name)("tensor", 0, 1), "tensor")
+                raise RuntimeError("yükleme hatası")
+        for name in RANDOM_INITS:
+            self.assertIs(getattr(init, name), original)
 
 
 class FakeEngine:

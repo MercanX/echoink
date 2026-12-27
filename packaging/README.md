@@ -2,7 +2,7 @@
 
 **Geçici seçim.** ZIP'lenmiş paket klasörü ve Windows PowerShell 5.1 betikleri. Gerekçe: ek paketleme aracı ve yeni bağımlılık gerektirmez, yönetici hakkı istemez, kurulum kaydıyla geri alınabilir, motor ve modeller ayrı indirilebilir. Inno Setup, WiX veya MSIX gibi bir kurucu seçilmedi; imzalama, "Uygulamalar" listesinde kayıt ve grafik sihirbaz yoktur.
 
-**Durum: betiklerin hiçbiri uçtan uca çalıştırılmadı (NOT RUN).** İlk çalıştırma için aşağıdaki [deneme planını](#deneme-planı) izleyin. Sözdizimi ve `common.ps1` işlevleri şu komutla denenir (gerçek kurulum yapmaz, `%TEMP%` altında çalışır):
+**Durum: uçtan uca deneme yarım (2026-12-27).** [Deneme planının](#deneme-planı) 0–2. adımları geçti. 3. adımda Ctrl+C yerine yalnız `curl` süreci durduruldu: betik hata verdi, `.partial` kalmadı, yeniden çalıştırma modeli kurdu. 4. adım (Chatterbox) paketleri kurduktan sonra, deneme aracının süre sınırında durduruldu; tamamlanmadı. 5–8. adımlar NOT RUN. Sözdizimi ve `common.ps1` işlevleri şu komutla denenir (gerçek kurulum yapmaz, `%TEMP%` altında çalışır):
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File packaging\tests\test-common.ps1

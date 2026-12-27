@@ -4,6 +4,7 @@ import hashlib
 import json
 import sys
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 from errors import WorkerError
@@ -13,6 +14,28 @@ MANIFEST = Path(__file__).with_name("model.json")
 CHUNK_GAP_SECONDS = 0.15
 # 1000 jetonluk üst sınıra dayanan parça yarıda kesilmiş demektir.
 TRUNCATED_SECONDS = 39.9
+
+
+# Linear, Conv, Embedding ve transformers'ın başlangıç ağırlıklarını dolduran torch.nn.init işlevleri.
+RANDOM_INITS = ("_no_grad_uniform_", "_no_grad_normal_", "_no_grad_trunc_normal_", "kaiming_uniform_", "kaiming_normal_")
+
+
+@contextmanager
+def skip_random_init(init):
+    """Model kurulurken rastgele başlangıç ağırlığı üretimini atlar; hepsinin üstüne dosyadan yazılır.
+
+    Ağırlık dosyasında olmayan bir tensör başlatılmamış kalırdı. Sabit model revizyonunda yüklenen
+    tensörlerin atlamalı ve atlamasız aynı olduğu karşılaştırıldı; model veya torch sürümü değişirse
+    karşılaştırma yinelenmelidir.
+    """
+    originals = {name: getattr(init, name) for name in RANDOM_INITS}
+    try:
+        for name in RANDOM_INITS:
+            setattr(init, name, lambda tensor, *_args, **_kwargs: tensor)
+        yield
+    finally:
+        for name, original in originals.items():
+            setattr(init, name, original)
 
 
 class ChatterboxEngine:
@@ -79,7 +102,8 @@ class ChatterboxEngine:
         sys.modules["spacy_pkuseg"] = None
         from chatterbox.mtl_tts import ChatterboxMultilingualTTS
 
-        model = ChatterboxMultilingualTTS.from_local(self.model_dir, device, t3_model=self.manifest["t3_model"])
+        with skip_random_init(torch.nn.init):
+            model = ChatterboxMultilingualTTS.from_local(self.model_dir, device, t3_model=self.manifest["t3_model"])
         for part in (model.t3, model.s3gen, model.ve):
             actual = next(part.parameters()).device.type
             if actual != device:
