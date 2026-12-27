@@ -6,6 +6,8 @@ $work = Join-Path ([IO.Path]::GetTempPath()) ('echoink-test-' + [guid]::NewGuid(
 $link = "$work\baglanti"
 New-Item -ItemType Directory $work | Out-Null
 $script:fail = 0
+$saved = @{}
+foreach ($name in 'ECHOINK_HOME', 'UV_CACHE_DIR', 'ECHOINK_TEST_CALLS') { $saved[$name] = [Environment]::GetEnvironmentVariable($name) }
 function Check([string]$Name, $Condition) {
     if ($Condition) { Write-Host "GECTI  $Name" } else { Write-Host "KALDI  $Name"; $script:fail++ }
 }
@@ -147,13 +149,72 @@ try {
     try { $ok = Test-Hash $source $sha } catch { $ok = $false } finally { $WhatIfPreference = $false }
     Check 'uninstall -WhatIf icin ozet denetimi calisir' $ok
 
-    Write-Host '--- uv ozeti'
-    $pins = Get-Content "$PSScriptRoot\..\pins.json" -Raw | ConvertFrom-Json
-    $uv = Get-Command uv.exe -ErrorAction SilentlyContinue
-    if ($uv) { Check 'yerel uv.exe sabit ozeti tutuyor' (Test-Hash $uv.Source $pins.uv_exe.sha256) }
-    else { Write-Host 'NOT RUN yerel uv.exe yok' }
-    Check 'baska dosya tutmuyor' (-not (Test-Hash $source $pins.uv_exe.sha256))
+    # Python, uv ve model yerine taklit dosya kullanilir; gercek motor kurulumu sayilmaz.
+    Write-Host '--- uv indirme, kit ve guncelleme (taklit dosyalar, indirme yok)'
+    $app = "$work\uygulama"; $calls = "$work\cagrilar.txt"; $env:ECHOINK_TEST_CALLS = $calls
+    New-Item -ItemType Directory -Force "$app\workers\chatterbox", "$app\licenses", "$work\py", "$work\uv" | Out-Null
+    Add-Type -OutputType ConsoleApplication -OutputAssembly "$work\py\python.exe" -TypeDefinition @'
+public static class Fake { public static int Main() {
+    System.IO.File.AppendAllText(System.Environment.GetEnvironmentVariable("ECHOINK_TEST_CALLS"),
+        System.IO.Path.GetFileName(System.Reflection.Assembly.GetExecutingAssembly().Location) + "\n");
+    return 0; } }
+'@
+    Copy-Item "$work\py\python.exe" "$work\uv\uv.exe"
+    Compress-Archive "$work\py\*" "$work\py.zip"
+    Compress-Archive "$work\uv\*" "$work\uv.zip"
+    foreach ($f in 'common.ps1', 'install-chatterbox.ps1', 'make-offline-kit.ps1') { Copy-Item "$PSScriptRoot\..\$f" "$app\$f" }
+    Set-Content "$app\workers\chatterbox\requirements.lock" 'kilit'
+    Set-Content "$app\workers\chatterbox\overrides.txt" 'ek'
+    Set-Content "$app\workers\chatterbox\model.json" '{"repo":"x/y","revision":"r1","files":[]}'
+    Set-Content "$app\whisper-manifest.json" (@{ engine = @{ files = @() }; models = @{ files = @(@{ name = 'base'; path = 'm.bin'; sha256 = $sha }) } } | ConvertTo-Json -Depth 5)
+    foreach ($f in 'echoink.txt', 'go.txt') { Set-Content "$app\licenses\$f" 'deneme' }
+    function Set-Pins($UvSource, $ZipSha, $ExeSha) {
+        @{ python_zip = @{ url = "$work\py.zip"; sha256 = (Get-Sha "$work\py.zip") }
+           uv_exe = @{ source = $UvSource; source_sha256 = $ZipSha; sha256 = $ExeSha } } | ConvertTo-Json | Set-Content "$app\pins.json"
+        Set-Content $calls ''
+    }
+    function Test-Called([string]$Name) { return @(Get-Content $calls) -contains $Name }
+    $uvZip = Get-Sha "$work\uv.zip"; $uvExe = Get-Sha "$work\uv\uv.exe"
+
+    $data = "$work\veri-uv"; $env:ECHOINK_HOME = $data; $site = "$data\runtimes\chatterbox\site-packages"
+    foreach ($case in @(@('ZIP', $sha, $uvExe), @('uv.exe', $uvZip, $sha))) {
+        Set-Pins "$work\uv.zip" $case[1] $case[2]
+        $message = Get-Failure { & "$app\install-chatterbox.ps1" }
+        Check "$($case[0]) ozeti tutmazsa uv calismaz, paket kurulmaz" ($message -like 'SHA-256 uyusmuyor*' -and -not (Test-Called 'uv.exe') -and -not (Test-Path $site))
+        Check "$($case[0]) hatasindan sonra gecici dosya kalmaz" (@(Get-ChildItem "$data\temp", "$data\runtimes\chatterbox" -ErrorAction SilentlyContinue).Count -eq 0)
+    }
+    Set-Pins "$work\uv.zip" $uvZip $uvExe
+    $message = Get-Failure { & "$app\install-chatterbox.ps1" }
+    Check "ozetler tutunca uv calisir, kurulum biter ($message)" (-not $message -and (Test-Called 'uv.exe') -and (Test-Path "$site\echoink-pin.txt"))
+    Check 'uv sonra silinir' (@(Get-ChildItem "$data\temp").Count -eq 0)
+
+    # Bundan sonra uv kaynagi yok: ona basvuran adim hata verir.
+    Set-Pins "$work\yok.zip" $uvZip $uvExe
+    New-Item -ItemType Directory -Force "$data\models\whisper" | Out-Null
+    Copy-Item $source "$data\models\whisper\m.bin"
+    $files = @(Get-ChildItem $app -Recurse -File | ForEach-Object { @{ path = $_.FullName.Substring($app.Length + 1); sha256 = (Get-Sha $_.FullName) } })
+    @{ version = '0'; files = $files } | ConvertTo-Json -Depth 3 | Set-Content "$app\package.json"
+    $message = Get-Failure { & "$app\make-offline-kit.ps1" -OutDir "$work\kit" }
+    Check "kit uv olmadan olusur ($message)" (-not $message -and (Test-Path "$work\kit\licenses\echoink.txt"))
+    $env:ECHOINK_HOME = "$work\veri-kit"
+    $message = Get-Failure { & "$app\install-chatterbox.ps1" -Kit "$work\kit" }
+    Check "kitten kurulum uv istemez ($message)" (-not $message -and -not (Test-Called 'uv.exe') -and (Test-Path "$work\veri-kit\runtimes\chatterbox\site-packages\echoink-pin.txt"))
+
+    $target = "$work\prog-uv"; $staging = "$work\prog-uv.yeni"
+    New-Item -ItemType Directory -Force "$target\tools", $staging | Out-Null
+    Copy-Item "$work\uv\uv.exe" "$target\tools\uv.exe"
+    $null = Copy-UserItems $target $staging @('tools\uv.exe') @('app.txt') @{ 'tools\uv.exe' = $uvExe }
+    Check 'guncelleme eski tools\uv.exe dosyasini tasimaz' (-not (Test-Path "$staging\tools\uv.exe"))
+
+    Write-Host '--- Echoink metni olmadan paket olusmaz'
+    $repo = "$work\depo"; New-Item -ItemType Directory -Force "$repo\packaging" | Out-Null
+    foreach ($f in 'common.ps1', 'build-package.ps1', 'build-setup.ps1') { Copy-Item "$PSScriptRoot\..\$f" "$repo\packaging\$f" }
+    Check 'metin yoksa build-setup durur ve yerini soyler' ((Get-Failure { & "$repo\packaging\build-setup.ps1" }) -like '*metni yok*packaging\licenses\echoink.txt*')
+    Set-Content "$work\bos.txt" '  '
+    Check 'bos metin de kabul edilmez' ((Get-Failure { & "$repo\packaging\build-setup.ps1" -EchoinkLicense "$work\bos.txt" }) -like '*metni yok veya bos*')
+    Check 'cikti olusmaz' (-not (Test-Path "$repo\bin") -and -not (Test-Path "$repo\cmd"))
 } finally {
+    foreach ($name in $saved.Keys) { [Environment]::SetEnvironmentVariable($name, $saved[$name]) }
     # Once baglantinin kendisi: ozyinelemeli silme icine girmesin.
     if (Test-Path -LiteralPath $link) { [IO.Directory]::Delete($link) }
     Remove-Item -LiteralPath $work -Recurse -Force

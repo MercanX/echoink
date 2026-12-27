@@ -95,6 +95,7 @@
   "speak.cancel": "Cancel",
   "speak.play": "Play result",
   "speak.save": "Save audio as…",
+  "speak.not_installed": "Text to speech is not installed, or its installation was not completed. To install it, close Echoink, open the setup file again and select 'Text to speech'. Dictation is not affected.",
   "voices.list": "Saved profiles:",
   "voices.play": "Play sample",
   "voices.rename": "Use name below",

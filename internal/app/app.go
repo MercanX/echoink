@@ -231,6 +231,10 @@ func (a *App) Close() error {
 // Home veri klasörüdür.
 func (a *App) Home() string { return a.home }
 
+// SpeechInstalled seslendirme motorunun ve modelinin bütün dosyaları yerinde mi
+// söyler; motoru açmaz.
+func (a *App) SpeechInstalled() bool { return a.speech.CheckFiles() == nil }
+
 // Settings kayıtlı ayarları, dosya yoksa varsayılanları döndürür.
 func (a *App) Settings() (Settings, error) {
 	a.settings.Lock()

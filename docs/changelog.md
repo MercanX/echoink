@@ -1,6 +1,7 @@
 # Değişiklik kaydı
 
 ## Yayınlanmadı
+- 2026-12-27: Tek dosyalık kurulum programı eklendi (`cmd/echoink-setup`, `packaging/build-setup.ps1`; [paketleme](../packaging/README.md#tek-dosyalık-kurulum-programı)). uv paketten çıktı; Chatterbox kurulurken iner ve SHA-256 ile doğrulanır. Paket, Echoink'in kullanım metni olmadan oluşmaz. Ses motoru kurulu değilken Seslendir sayfası dosya yolu yerine neyin eksik olduğunu yazıyor.
 - 2026-12-27: Chatterbox yüklemesinde üzerine yazılan rastgele başlangıç ağırlıkları atlanıyor; CUDA'da `engine.load` ortancası 27,1 sn'den 18,6 sn'ye indi ([Lab](lab.md#tam-yükleme-cuda-2026-12-27)). `install.ps1` kurulu klasörden çalıştırılma denetimini gerçek yolla yapıyor. Kurulum, güncelleme, çevrimdışı kit ve kaldırma geliştirme makinesinde denendi; kaldırmanın `-WhatIf` hatası düzeltildi ([paketleme](../packaging/README.md)).
 - 2026-12-26: Belge düzeni, ECH-001 – ECH-008 görev dosyaları, boş klasör iskeleti ve `.gitignore` oluşturuldu; git deposu GitHub adresine bağlandı. Uygulama kodu yok.
 - 2026-12-26: `Echoink-PROJECT.md` içeriği `docs/` altındaki konu belgelerine taşındı ve dosya kaldırıldı.

@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"errors"
+	"io"
 	"io/fs"
 	"os/exec"
 	"path/filepath"
@@ -18,6 +19,7 @@ type Command struct {
 	Dir       string
 	Timeout   time.Duration // 0 ise yalnız ctx sınırlar
 	MaxOutput int           // stdout ve stderr'in her birinden saklanan son bayt sayısı; 0 ise 1 MiB
+	Output    io.Writer     // yalnız Run: verilirse stdout ve stderr saklanmaz, geldikçe buraya sırayla yazılır
 }
 
 // ProcResult biten sürecin çıktısı ve kaynak kullanımıdır.
@@ -63,6 +65,9 @@ func Run(ctx context.Context, c Command) (*ProcResult, error) {
 	cmd := exec.CommandContext(ctx, c.Path, c.Args...)
 	cmd.Dir = c.Dir
 	cmd.Stdout, cmd.Stderr = stdout, stderr
+	if c.Output != nil {
+		cmd.Stdout, cmd.Stderr = c.Output, c.Output
+	}
 	cmd.WaitDelay = waitDelay
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: createNoWindow}
 	cmd.Cancel = func() error {

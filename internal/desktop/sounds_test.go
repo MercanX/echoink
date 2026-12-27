@@ -464,6 +464,19 @@ func TestSoundBeingMadeIsNotDeleted(t *testing.T) {
 	}
 }
 
+// Seslendirme kurulu değilken Seslendir sekmesi dosya yolu yerine ne yapılacağını
+// söyler; veri klasörü boş olduğu için hata gerçek adaptörden gelir.
+func TestSpeakWithoutSpeechEngine(t *testing.T) {
+	u := soundUI(t, true)
+	u.settings.TTSDevice = "cuda" // CPU onayı sorulmasın
+	setText(u.ctl[idText], "Merhaba")
+	u.speak()
+	settleAll(u)
+	if got := getText(u.ctl[idStatus]); got != u.t("speak.not_installed") {
+		t.Errorf("durum: %q", got)
+	}
+}
+
 func TestCopySound(t *testing.T) {
 	u := soundUI(t, true)
 	name := addSound(t, u.sounds, time.Hour)

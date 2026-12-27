@@ -131,6 +131,18 @@ function Get-PinnedFile([string]$Source, [string]$Destination, [string]$Sha256, 
     return $true
 }
 
+# uv'yi resmi surum ZIP'inden WorkDir altina alir ve uv.exe yolunu doner. Pin,
+# pins.json icindeki uv_exe'dir. ZIP ozeti acmadan, uv.exe ozeti calistirmadan
+# once denetlenir. WorkDir'i cagiran siler.
+function Get-Uv($Pin, [string]$WorkDir) {
+    $zip = "$WorkDir\uv.zip"
+    Get-PinnedFile $Pin.source $zip $Pin.source_sha256 | Out-Null
+    Expand-Archive -LiteralPath $zip -DestinationPath "$WorkDir\x"
+    $exe = "$WorkDir\x\uv.exe"
+    if (-not (Test-Hash $exe $Pin.sha256)) { throw "SHA-256 uyusmuyor, uv.exe calistirilmadi: $($Pin.source)" }
+    return $exe
+}
+
 # Veri klasorune sabit ozetli dosya koyar; yolunu ve ozetini kurulum kaydina yazar.
 # Diskteki farkli dosya yalniz ozeti kayittakiyle ayniysa (kurulumun koydugu,
 # degismemis dosya) yedeksiz ezilir; aksi halde yedeklenir. Yedek kayda girmez,

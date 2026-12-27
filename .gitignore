@@ -2,6 +2,7 @@
 /dist/
 /.dist/
 /bin/
+/cmd/echoink-setup/payload.zip
 *.exe
 *.test
 *.out

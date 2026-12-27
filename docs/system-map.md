@@ -6,6 +6,7 @@ Kod eklendikçe satırlar güncellenir. "Var" yalnız kodun yazıldığını sö
 |---|---|---|---|
 | `cmd/echoink/` | CLI giriş noktası; komutlar: [CLI](architecture/cli.md) | ECH-001, ECH-006 | var |
 | `cmd/echoink-desktop/` | Masaüstü giriş noktası | ECH-005 | var |
+| `cmd/echoink-setup/` | Tek dosyalık kurulum programı; paketi `packaging/build-setup.ps1` gömer | ECH-007 | var |
 | `internal/app/` | CLI ve masaüstünün ortak servisi | ECH-006 | var |
 | `internal/ipc/` | CLI işini açık uygulamaya ileten named pipe | ECH-006 | var; gerçek uygulamayla denenmedi |
 | `internal/config/` | Ortak ayarlar ve kelime listesi | ECH-006 | var |

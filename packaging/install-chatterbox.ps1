@@ -62,6 +62,7 @@ if ($build.Count -gt 0) {
     # Yenisi eskisinin yanina kurulur, dogrulanir, sonra yer degistirilir.
     $new = @{}
     $zip = $null
+    $uvWork = $null
     try {
     foreach ($name in $build) {
         $new[$name] = Resolve-Inside $data "$runtime\$name.yeni-$run"
@@ -84,8 +85,8 @@ if ($build.Count -gt 0) {
             Expand-Archive -LiteralPath $zip -DestinationPath $new['python'] -Force
         }
         if ($new.ContainsKey('site-packages')) {
-            $uv = "$PSScriptRoot\tools\uv.exe"
-            if (-not (Test-Path -LiteralPath $uv)) { throw "pakette tools\uv.exe yok; paketi build-package.ps1 ile yeniden olusturun" }
+            $uvWork = Resolve-Inside $data "temp\install-uv-$run"
+            $uv = Get-Uv $pins.uv_exe $uvWork
             $cache = "$runtime\uv-cache"
             if (-not (Test-Path -LiteralPath (Join-Path $data $cache))) { Add-Record $data 'dirs' $cache }
             $env:UV_CACHE_DIR = Join-Path $data $cache
@@ -141,7 +142,7 @@ if ($build.Count -gt 0) {
     }
     } finally {
         # Yalniz bu calistirmanin olusturdugu gecici klasor ve dosya silinir.
-        foreach ($path in @($new.Values) + $zip) {
+        foreach ($path in @($new.Values) + $zip + $uvWork) {
             if ($path -and (Test-Path -LiteralPath $path)) {
                 try { Remove-Item -LiteralPath $path -Recurse -Force } catch { Write-Warning "gecici dosya silinemedi: $path" }
             }

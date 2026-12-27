@@ -95,6 +95,7 @@
   "speak.cancel": "İptal et",
   "speak.play": "Sonucu dinle",
   "speak.save": "Sesi farklı kaydet…",
+  "speak.not_installed": "Seslendirme kurulu değil veya kurulumu yarım kalmış. Kurmak için Echoink'i kapatıp kurulum dosyasını yeniden açın ve 'Seslendirme'yi seçin. Yazıya çevirme bundan etkilenmez.",
   "voices.list": "Kayıtlı profiller:",
   "voices.play": "Örneği dinle",
   "voices.rename": "Alttaki adı ver",

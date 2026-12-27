@@ -24,7 +24,19 @@ const (
 	source = "docs/design/logo.png"
 	assets = "internal/desktop/assets"
 	syso   = "cmd/echoink-desktop/rsrc_windows_amd64.syso" // go build kendiliğinden bağlar
+	setup  = "cmd/echoink-setup/rsrc_windows_amd64.syso"
 )
+
+// setupManifest kurulum programının bildirimidir: yönetici izni istemez, Windows'un
+// güncel denetim görünümünü ve sistem ölçeğini kullanır.
+const setupManifest = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+<dependency><dependentAssembly><assemblyIdentity type="win32" name="Microsoft.Windows.Common-Controls" version="6.0.0.0" processorArchitecture="*" publicKeyToken="6595b64144ccf1df" language="*"/></dependentAssembly></dependency>
+<trustInfo xmlns="urn:schemas-microsoft-com:asm.v3"><security><requestedPrivileges><requestedExecutionLevel level="asInvoker" uiAccess="false"/></requestedPrivileges></security></trustInfo>
+<compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1"><application><supportedOS Id="{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}"/></application></compatibility>
+<application xmlns="urn:schemas-microsoft-com:asm.v3"><windowsSettings><dpiAware xmlns="http://schemas.microsoft.com/SMI/2005/WindowsSettings">true</dpiAware></windowsSettings></application>
+</assembly>
+`
 
 var (
 	navy  = rgb{0, 32, 74}
@@ -118,7 +130,10 @@ func run(preview string) error {
 			return err
 		}
 		if state == "idle" {
-			if err := os.WriteFile(syso, object(images), 0o644); err != nil {
+			if err := os.WriteFile(syso, object(images, ""), 0o644); err != nil {
+				return err
+			}
+			if err := os.WriteFile(setup, object(images, setupManifest), 0o644); err != nil {
 				return err
 			}
 		}
@@ -470,8 +485,8 @@ func ico(images [][]byte) []byte {
 }
 
 // object simgeyi exe'ye bağlanacak COFF nesnesi olarak yazar: tek .rsrc bölümü,
-// içinde RT_ICON görüntüleri ve 1 numaralı RT_GROUP_ICON.
-func object(images [][]byte) []byte {
+// içinde RT_ICON görüntüleri, 1 numaralı RT_GROUP_ICON ve verilirse RT_MANIFEST.
+func object(images [][]byte, manifest string) []byte {
 	n := len(images)
 	group := pack(uint16(0), uint16(1), uint16(n))
 	for i, img := range images {
@@ -479,21 +494,29 @@ func object(images [][]byte) []byte {
 		group = append(group, pack(uint16(i+1))...)
 	}
 	blobs := append(append([][]byte(nil), images...), group)
+	types := [][2]int{{3, n}, {14, 1}} // tür ve o türdeki kaynak sayısı
+	if manifest != "" {
+		blobs = append(blobs, []byte(manifest))
+		types = append(types, [2]int{24, 1})
+	}
 
 	const dir, item, sub = 16, 8, 0x80000000
 	header := func(ids int) []byte { return pack([3]uint32{}, uint16(0), uint16(ids)) }
-	icons := dir + 2*item             // RT_ICON kimlikleri
-	groups := icons + dir + n*item    // RT_GROUP_ICON kimliği
-	langs := groups + dir + item      // her blob için dil dizini
-	datas := langs + (n+1)*(dir+item) // veri tanımları
-	at := (datas + (n+1)*16 + 7) &^ 7 // veriler
-	sec := append(header(2), pack(uint32(3), uint32(sub|icons), uint32(14), uint32(sub|groups))...)
-	sec = append(sec, header(n)...)
-	for i := range n {
-		sec = append(sec, pack(uint32(i+1), uint32(sub|(langs+i*(dir+item))))...)
+	next := dir + len(types)*item                    // sıradaki türün kimlik dizini
+	langs := next + len(types)*dir + len(blobs)*item // her blob için dil dizini
+	datas := langs + len(blobs)*(dir+item)           // veri tanımları
+	at := (datas + len(blobs)*16 + 7) &^ 7           // veriler
+	sec, ids, lang := header(len(types)), []byte(nil), langs
+	for _, t := range types {
+		sec = append(sec, pack(uint32(t[0]), uint32(sub|next))...)
+		next += dir + t[1]*item
+		ids = append(ids, header(t[1])...)
+		for i := range t[1] {
+			ids = append(ids, pack(uint32(i+1), uint32(sub|lang))...)
+			lang += dir + item
+		}
 	}
-	sec = append(sec, header(1)...)
-	sec = append(sec, pack(uint32(1), uint32(sub|(langs+n*(dir+item))))...)
+	sec = append(sec, ids...)
 	for i := range blobs {
 		sec = append(sec, header(1)...)
 		sec = append(sec, pack(uint32(0), uint32(datas+i*16))...)

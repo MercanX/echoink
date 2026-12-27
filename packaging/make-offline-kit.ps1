@@ -69,7 +69,7 @@ try {
     # var olan dosya kopyalanir, bulunamayan listelenir.
     $licenses = "$out\licenses"
     $missing = New-Object Collections.Generic.List[string]
-    foreach ($name in 'go.txt', 'uv.txt') {
+    foreach ($name in 'echoink.txt', 'go.txt') {
         if (-not (Test-Path -LiteralPath "$PSScriptRoot\licenses\$name")) { throw "pakette licenses\$name yok; paketi build-package.ps1 ile yeniden olusturun" }
         Copy-File "$PSScriptRoot\licenses\$name" "$licenses\$name"
     }
@@ -90,7 +90,7 @@ try {
     foreach ($item in 'whisper.cpp ve ggml (MIT)', 'Whisper model agirliklari', 'Chatterbox modeli ve conds.pt sesi (izin dogrulanmadi)',
         'NVIDIA CUDA ve cuDNN EULA ile dagitim kosullari', 'Intel OpenMP, libuv, zlib', 'Microsoft Distributable Code kosullari',
         'LGPL-2.1, GPL-3.0, GCC istisnasi, MPL-2.0, Apache-2.0 metinleri', 'LGPL/MPL kaynak kodu bilgisi (libsoxr, libsndfile, mpg123, LAME, libquadmath, certifi, tqdm)',
-        'uv ve gomulu Python icindeki ucuncu taraf kitapliklar') {
+        'gomulu Python icindeki ucuncu taraf kitapliklar') {
         $missing.Add($item)
     }
     @('# Kitte bulunamayan lisans ve bildirim dosyalari', '', $ownUse, '') + @($missing | ForEach-Object { "- $_" }) |

@@ -1,6 +1,6 @@
 # Paketleme
 
-**Geçici seçim.** ZIP'lenmiş paket klasörü ve Windows PowerShell 5.1 betikleri. Gerekçe: ek paketleme aracı ve yeni bağımlılık gerektirmez, yönetici hakkı istemez, kurulum kaydıyla geri alınabilir, motor ve modeller ayrı indirilebilir. Inno Setup, WiX veya MSIX gibi bir kurucu seçilmedi; imzalama, "Uygulamalar" listesinde kayıt ve grafik sihirbaz yoktur.
+**Geçici seçim.** ZIP'lenmiş paket klasörü ve Windows PowerShell 5.1 betikleri. Gerekçe: ek paketleme aracı ve yeni bağımlılık gerektirmez, yönetici hakkı istemez, kurulum kaydıyla geri alınabilir, motor ve modeller ayrı indirilebilir. Inno Setup, WiX veya MSIX gibi bir kurucu seçilmedi; imzalama ve "Uygulamalar" listesinde kayıt yoktur. Teknik olmayan kullanıcı için aynı betikleri çalıştıran [tek dosyalık kurulum programı](#tek-dosyalık-kurulum-programı) vardır.
 
 **Durum (2026-12-27): [deneme planı](#deneme-planı) geliştirme makinesinde, eksikleriyle denendi.** Temiz veya internetsiz ikinci bilgisayar denemesi değildir.
 
@@ -34,7 +34,7 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1 -Whisper -Chatterbox
 
 - Program `%LOCALAPPDATA%\Programs\Echoink` altına, motorlar ve modeller `%LOCALAPPDATA%\Echoink` (veya `ECHOINK_HOME`, tam yol olmalı) altına kurulur. Başlat menüsüne "Echoink" kısayolu eklenir. Her betik başta kullandığı klasörleri yazar.
 - `-Whisper` ve `-Chatterbox` verilmezse yalnız program kurulur. Model seçimi: `-Models base,small` veya `-Models all` (varsayılan `base`).
-- Chatterbox için yaklaşık 9 GB boş disk gerekir; GPU için güncel NVIDIA sürücüsü. Python, Conda veya uv kurmak gerekmez.
+- Chatterbox için yaklaşık 9 GB boş disk gerekir; GPU için güncel NVIDIA sürücüsü. Python, Conda veya uv kurmak gerekmez: uv pakette yoktur, kurulum sırasında resmî sürüm ZIP'inden geçici olarak iner. ZIP ve `uv.exe` özetleri `pins.json` ile tutmadan çalıştırılmaz.
 - İndirme **kaldığı yerden sürmez**: kesilirse aynı komut yeniden çalıştırılır ve yarım dosya baştan iner. Dosyalar `<ad>.<kod>.partial` adıyla iner, SHA-256 tutmadan yerine geçmez.
 - Kurulumun koymadığı veya sonradan elle değiştirilmiş farklı bir motor ya da model dosyası `<ad>.yedek-<zaman>` olarak saklanır; kaldırma bu yedekleri silmez.
 - Elle kurulmuş (işaretsiz) `runtimes\chatterbox\python` veya `site-packages` varsa betik dokunmadan durur. `-ReplaceManual` verilirse klasör `.yedek-<zaman>` adıyla saklanır ve yenisi kurulur.
@@ -82,13 +82,30 @@ Diskte zaten duran motor ve model dosyaları kayda geri girmez, bu yüzden kald�
 
 ## Paket oluşturma
 
-Gerekenler: Go ve uv (sürüm `pins.json`; `uv.exe` pakete konur). `uv.exe` özeti `pins.json` içindeki `uv_exe.sha256` ile aynı olmalıdır; kaynağı resmî sürüm ZIP'i (`uv_exe.source`). Kurulu uv tutmazsa ZIP'ten çıkarılanı `-Uv <yol>` ile verin.
+Gerekenler: Go ve Echoink'in onaylanmış kullanım metni. Metnin tek kaynağı `packaging\licenses\echoink.txt` dosyasıdır (UTF-8). **Dosya henüz yok, metin kararı bekleniyor**; yoksa veya boşsa paket ve kurulum programı oluşmaz. Yalnız deneme için başka bir dosya `-EchoinkLicense <dosya>` ile verilir; o çıktı başkasına verilmez.
 
 ```powershell
 .\packaging\build-package.ps1 -OutDir C:\paket -Version 0.1.0
 ```
 
-Pakete `licenses\go.txt` (Go kurulumundaki `LICENSE`) ve `licenses\uv.txt` (uv deposundaki `LICENSE-MIT`, indirilir) girer. İnternet yoksa `-UvLicense <dosya>`, Go lisansı bulunamazsa `-GoLicense <dosya>` verin. Metin alınamazsa paket oluşmaz.
+Pakete `licenses\echoink.txt` ve `licenses\go.txt` (Go kurulumundaki `LICENSE`) girer. Go lisansı bulunamazsa `-GoLicense <dosya>` verin. uv dağıtılmadığı için metni pakete girmez.
+
+## Tek dosyalık kurulum programı
+
+```powershell
+.\packaging\build-setup.ps1 -Version 0.1.0
+```
+
+Çıktı `bin\echoink-setup.exe`. Gerekenler ve `-GoLicense`, `-EchoinkLicense` seçenekleri paket oluşturmayla aynıdır. Penceredeki "Lisans metinleri" düğmesi Echoink metnini, lisans listesini ve Go lisansını açar. Paket ZIP'i dosyanın içindedir; motor ve modeller değildir, onlar kurulumda resmî kaynaktan iner ve SHA-256 ile denetlenir. Yukarıdaki lisans sınırı bu dosya için de geçerlidir.
+
+1. Kullanıcı dosyaya çift tıklar. Dosya imzasızdır; Windows SmartScreen uyarı gösterebilir.
+2. "Yazıya çevirme" (whisper ve `base`) seçili gelir, "Seslendirme" (Chatterbox) istenirse seçilir. "Kur"a basılır.
+3. Sonda "Echoink'i aç" düğmesi çıkar.
+
+- Paket `%TEMP%` altında yeni bir klasöre açılır, oradaki `install.ps1` çalıştırılır ve klasör silinir. İptalde alt süreçler de kapanır. İptal veya hatadan sonra program yeniden çalıştırılır; yarım dosya baştan iner.
+- Ayrıntı günlüğü `%TEMP%\echoink-setup.log` dosyasındadır, bir yere gönderilmez ve her açılışta yeniden yazılır.
+- Deneme seçenekleri: `-dir <tam yol>`, `-no-shortcut`, `-quiet` (penceresiz, yalnız yazıya çevirme; çıkış kodu 0 veya 1).
+- Güncelleme ve kaldırma için yukarıdaki betikler kullanılır.
 
 ## Çevrimdışı kit
 
@@ -106,13 +123,14 @@ powershell -ExecutionPolicy Bypass -File D:\echoink-kit\app\install.ps1 -Kit D:\
 
 - `-Models` kitte bulunanlarla aynı verilmelidir.
 - Kit sürücü köküne konmaz. İçine dosya eklemeyin: `SHA256SUMS.txt` listesinde olmayan tek dosya (ör. `Thumbs.db`) bile kurulumu durdurur.
+- Kitte uv yoktur ve gerekmez: Python ve paketler kurulu hâlleriyle kopyalanır. `tools\uv.exe` içeren eski kitler kendi betikleriyle kurulur.
 - `-Models base` ile ölçülen kit 8,7 GB'dır (2026-12-27).
 - `SHA256SUMS.txt` bozulmayı yakalar, kötü niyetli değiştirmeye karşı korumaz: motor ve modeller ayrıca sabit özetlerle doğrulanır, Python paketleri yalnız bu listeyle.
 - **Kit yalnız kendi bilgisayarınızda kullanım içindir.** `licenses\` taşınan paketlerde bulunan lisans dosyalarını, `licenses\EKSIK.md` bulunamayanları listeler.
 
 ## Deneme planı
 
-Başlat menüsünden **Windows PowerShell**'i açın (PowerShell 7 değil) ve komutları o tek pencerede sırayla yapıştırın. Bir adım beklenen sonucu vermezse durun ve ekrandaki iletiyi kaydedin. İnternet, Go, uv 0.11.8 ve yaklaşık 30 GB boş disk gerekir (tahmin, ölçülmedi). İlk komuttaki depo yolunu kendinize göre değiştirin.
+Başlat menüsünden **Windows PowerShell**'i açın (PowerShell 7 değil) ve komutları o tek pencerede sırayla yapıştırın. Bir adım beklenen sonucu vermezse durun ve ekrandaki iletiyi kaydedin. İnternet, Go ve yaklaşık 30 GB boş disk gerekir (tahmin, ölçülmedi). İlk komuttaki depo yolunu kendinize göre değiştirin.
 
 > **Uyarılar**
 > - Deneme uygulamasında Windows ile başlat ayarını açmayın.
@@ -128,26 +146,25 @@ cd C:\Github\echoink
 Get-ChildItem .\packaging\*.ps1 | ForEach-Object { $t = $null; $e = $null; [void][System.Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$t, [ref]$e); "{0}: {1} hata" -f $_.Name, $e.Count; $e }
 ```
 
-Beklenen: sekiz dosyanın her biri için `0 hata`.
+Beklenen: dokuz dosyanın her biri için `0 hata`.
 
 **Hazırlık.** `C:\et` varsa plan burada biter.
 
 ```powershell
 go version
-uv --version
 if (Test-Path C:\et) { Write-Host "DUR: C:\et zaten var" } else { New-Item -ItemType Directory C:\et | Out-Null; $env:ECHOINK_HOME = 'C:\et\veri'; Write-Host "hazir" }
 ```
 
-Beklenen: bir Go sürüm satırı, `uv 0.11.8` ile başlayan satır ve `hazir`. Biri eksikse veya `DUR` yazdıysa devam etmeyin.
+Beklenen: bir Go sürüm satırı ve `hazir`. Biri eksikse veya `DUR` yazdıysa devam etmeyin.
 
-**1. Paket.**
+**1. Paket.** `packaging\licenses\echoink.txt` henüz yoksa ilk komuta `-EchoinkLicense <deneme dosyası>` ekleyin.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\packaging\build-package.ps1 -OutDir C:\et\paket -Version 0.0.1
 dir C:\et\paket\echoink-0.0.1-win-x64\licenses
 ```
 
-Beklenen: `paket:` ve `zip: ... SHA-256` satırları; `go.txt` ve `uv.txt` var.
+Beklenen: `paket:` ve `zip: ... SHA-256` satırları; `echoink.txt` ve `go.txt` var.
 
 **2. Kurulum ve whisper.**
 

@@ -117,6 +117,14 @@ Biçim: tarih, karar, gerekçe, onaylayan. Yeni kararlar sona eklenir.
 - Yeni bağımlılık: yok.
 - Onaylayan: kullanıcı (G-24)
 
+## 2026-12-27 — Tek dosyalık kurulum programı
+- Karar: `cmd/echoink-setup`, paket ZIP'ini içinde taşıyan küçük bir Go/Win32 programıdır; ZIP'i geçici klasöre açıp mevcut `install.ps1` betiğini çalıştırır. Motor ve modeller içine girmez.
+- Gerekçe: Teknik olmayan kişiler PowerShell komutu yazmadan deneyebilsin; kurulum kuralları ve SHA-256 denetimi tek yerde, betiklerde kalsın.
+- Ek (lisans incelemesi): uv artık pakete konmaz (26 Aralık'taki geçici seçimin yerine geçer); Chatterbox kurulumunda resmî sürüm ZIP'inden iner, ZIP ve `uv.exe` özeti tutmadan çalışmaz. Böylece uv'nin üçüncü taraf bildirimleri paketin yükümlülüğü olmaz. Echoink'in kullanım metni `packaging/licenses/echoink.txt` dosyasından gelir; metin yoksa paket oluşmaz.
+- Risk: Dosya imzasızdır, Windows uyarı gösterebilir. uv'nin resmî sürüm sayfası kapanırsa internetten Chatterbox kurulumu durur; çevrimdışı kit etkilenmez. Dışarı verilmesi lisans sonucuna bağlıdır.
+- Yeni bağımlılık: yok.
+- Onaylayan: müdür görevi (G-32)
+
 ## Açık kararlar
 
 | Konu | Ne zaman |

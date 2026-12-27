@@ -856,6 +856,10 @@ func (u *ui) speak() {
 		res, err := u.makeSpeech(ctx, req)
 		return func() {
 			u.showSpeech()
+			if core.KindOf(err) == core.KindNotReady && !u.app.SpeechInstalled() {
+				u.status(u.t("speak.not_installed"))
+				return
+			}
 			if err != nil {
 				u.fail(err)
 				return
