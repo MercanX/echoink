@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"testing"
 	"time"
+	"unsafe"
 )
 
 const packaging = "../../packaging/"
@@ -321,6 +322,39 @@ func until(t *testing.T, s *setup, ok func() bool) {
 		}
 	}
 	t.Fatalf("beklenen durum oluşmadı; durum: %q", s.text(idStatus))
+}
+
+// Uzayan bir metin pencerede sessizce kesilir; her metin kendi alanına sığmalı.
+func TestTextsFit(t *testing.T) {
+	for _, lang := range []string{"tr", "en"} {
+		t.Run(lang, func(t *testing.T) {
+			s := hidden(t, lang)
+			fits := func(id int, name string) {
+				var box winRect
+				user32.NewProc("GetClientRect").Call(s.ctl[id], uintptr(unsafe.Pointer(&box)))
+				dc, _, _ := user32.NewProc("GetDC").Call(s.ctl[id])
+				defer user32.NewProc("ReleaseDC").Call(s.ctl[id], dc)
+				gdi32.NewProc("SelectObject").Call(dc, send(s.ctl[id], 0x31 /* WM_GETFONT */, 0, 0))
+				need := winRect{right: box.right}
+				// DT_WORDBREAK | DT_EXPANDTABS | DT_CALCRECT | DT_NOPREFIX
+				user32.NewProc("DrawTextW").Call(dc, uintptr(unsafe.Pointer(utf16ptr(s.text(id)))), ^uintptr(0), uintptr(unsafe.Pointer(&need)), 0xC50)
+				if need.bottom == 0 || need.bottom > box.bottom || need.right > box.right {
+					t.Errorf("%s sığmıyor: gereken %dx%d, alan %dx%d", name, need.right, need.bottom, box.right, box.bottom)
+				}
+			}
+			fits(idIntro, "intro")
+			fits(idDictationDetail, "dictation.detail")
+			fits(idSpeechDetail, "speech.detail")
+			for key, text := range s.t {
+				if key == "ready" || key == "choose" || key == "canceling" || key == "done" || strings.HasPrefix(key, "phase.") || strings.HasPrefix(key, "fail.") || strings.HasSuffix(key, ".failed") {
+					s.status(text)
+					fits(idStatus, key)
+				}
+			}
+			s.show(step{"speech", "python-3.11.9-embed-amd64.zip", 100})
+			fits(idStatus, "download")
+		})
+	}
 }
 
 func TestWindowInstallsAndOpens(t *testing.T) {

@@ -22,7 +22,7 @@ Sözdizimi ve `common.ps1` işlevleri şu komutla denenir (gerçek kurulum yapma
 powershell -ExecutionPolicy Bypass -File packaging\tests\test-common.ps1
 ```
 
-**Lisans satırları kapanana kadar paket ve kit yalnız kendi bilgisayarınızda kullanım içindir**; başkasına vermeyin ([lisans envanteri](../docs/licenses.md)).
+**Lisans satırları kapanana kadar ZIP paketi ve kit yalnız kendi bilgisayarınızda kullanım içindir**; başkasına vermeyin ([lisans envanteri](../docs/licenses.md)). Tek istisna `echoink-setup.exe`: Echoink'in sahibi onu deneme için verebilir, alan kişi başkasına veremez.
 
 ## Kurulum
 
@@ -82,7 +82,7 @@ Diskte zaten duran motor ve model dosyaları kayda geri girmez, bu yüzden kald�
 
 ## Paket oluşturma
 
-Gerekenler: Go ve Echoink'in onaylanmış kullanım metni. Metnin tek kaynağı `packaging\licenses\echoink.txt` dosyasıdır (UTF-8). **Dosya henüz yok, metin kararı bekleniyor**; yoksa veya boşsa paket ve kurulum programı oluşmaz. Yalnız deneme için başka bir dosya `-EchoinkLicense <dosya>` ile verilir; o çıktı başkasına verilmez.
+Gerekenler: Go ve Echoink'in onaylanmış kullanım metni. Metnin tek kaynağı `packaging\licenses\echoink.txt` dosyasıdır (UTF-8). Dosya yoksa veya boşsa paket ve kurulum programı oluşmaz. Yalnız deneme için başka bir dosya `-EchoinkLicense <dosya>` ile verilir; o çıktı başkasına verilmez.
 
 ```powershell
 .\packaging\build-package.ps1 -OutDir C:\paket -Version 0.1.0
@@ -96,7 +96,7 @@ Pakete `licenses\echoink.txt` ve `licenses\go.txt` (Go kurulumundaki `LICENSE`) 
 .\packaging\build-setup.ps1 -Version 0.1.0
 ```
 
-Çıktı `bin\echoink-setup.exe`. Gerekenler ve `-GoLicense`, `-EchoinkLicense` seçenekleri paket oluşturmayla aynıdır. Penceredeki "Lisans metinleri" düğmesi Echoink metnini, lisans listesini ve Go lisansını açar. Paket ZIP'i dosyanın içindedir; motor ve modeller değildir, onlar kurulumda resmî kaynaktan iner ve SHA-256 ile denetlenir. Yukarıdaki lisans sınırı bu dosya için de geçerlidir.
+Çıktı `bin\echoink-setup.exe`. Gerekenler ve `-GoLicense`, `-EchoinkLicense` seçenekleri paket oluşturmayla aynıdır. Penceredeki "Lisans metinleri" düğmesi Echoink metnini, lisans listesini ve Go lisansını açar. Paket ZIP'i dosyanın içindedir; motor ve modeller değildir, onlar kurulumda resmî kaynaktan iner ve SHA-256 ile denetlenir. Dosya deneme için verilebilir; koşulları `licenses\echoink.txt` içindedir. `-EchoinkLicense` ile üretilen çıktı verilmez.
 
 1. Kullanıcı dosyaya çift tıklar. Dosya imzasızdır; Windows SmartScreen uyarı gösterebilir.
 2. "Yazıya çevirme" (whisper ve `base`) seçili gelir, "Seslendirme" (Chatterbox) istenirse seçilir. "Kur"a basılır.
@@ -157,7 +157,7 @@ if (Test-Path C:\et) { Write-Host "DUR: C:\et zaten var" } else { New-Item -Item
 
 Beklenen: bir Go sürüm satırı ve `hazir`. Biri eksikse veya `DUR` yazdıysa devam etmeyin.
 
-**1. Paket.** `packaging\licenses\echoink.txt` henüz yoksa ilk komuta `-EchoinkLicense <deneme dosyası>` ekleyin.
+**1. Paket.**
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\packaging\build-package.ps1 -OutDir C:\et\paket -Version 0.0.1

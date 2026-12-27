@@ -77,7 +77,7 @@ const (
 	idCount
 )
 
-const winWidth, winHeight = 560, 372// %100 ölçekte iç alan
+const winWidth, winHeight = 560, 410 // %100 ölçekte iç alan
 
 type wndClassEx struct {
 	size, style               uint32
@@ -211,13 +211,13 @@ func (s *setup) create() error {
 		{idDictation, "BUTTON", "dictation", wsTabStop | bsAutoCheckBox, 20, 84, 520, 22},
 		{idDictationDetail, "STATIC", "dictation.detail", ssNoPrefix, 38, 107, 502, 20},
 		{idSpeech, "BUTTON", "speech", wsTabStop | bsAutoCheckBox, 20, 138, 520, 22},
-		{idSpeechDetail, "STATIC", "speech.detail", ssNoPrefix, 38, 161, 502, 60},
-		{idBar, "msctls_progress32", "", 0, 20, 234, 520, 14},
-		{idStatus, "STATIC", "ready", ssNoPrefix, 20, 256, 520, 62},
-		{idLicenses, "BUTTON", "licenses", wsTabStop, 20, 328, 154, 30},
-		{idLog, "BUTTON", "log", wsTabStop, 180, 328, 160, 30},
-		{idInstall, "BUTTON", "install", wsTabStop | bsDefPush, 354, 328, 104, 30},
-		{idCancel, "BUTTON", "cancel", wsTabStop, 464, 328, 76, 30},
+		{idSpeechDetail, "STATIC", "speech.detail", ssNoPrefix, 38, 161, 502, 98},
+		{idBar, "msctls_progress32", "", 0, 20, 272, 520, 14},
+		{idStatus, "STATIC", "ready", ssNoPrefix, 20, 294, 520, 62},
+		{idLicenses, "BUTTON", "licenses", wsTabStop, 20, 366, 154, 30},
+		{idLog, "BUTTON", "log", wsTabStop, 180, 366, 160, 30},
+		{idInstall, "BUTTON", "install", wsTabStop | bsDefPush, 354, 366, 104, 30},
+		{idCancel, "BUTTON", "cancel", wsTabStop, 464, 366, 76, 30},
 	} {
 		if s.ctl[c.id], err = createWindow(c.class, s.t[c.text], wsChild|wsVisible|c.style, px(c.x), px(c.y), px(c.w), px(c.h), s.hwnd, uintptr(c.id)); err != nil {
 			return err

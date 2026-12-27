@@ -1,0 +1,29 @@
+ECHOINK DENEME İZNİ
+(English text below)
+
+1. Echoink'i ücretsiz olarak, yalnızca denemek için ve kişisel olarak
+   kullanabilirsiniz.
+2. Size verilen kopyayı başkasına veremez, yayımlayamaz veya satamazsınız.
+   Echoink'i yalnız Echoink'in sahibi dağıtır.
+3. Programın ve logonun hakları Echoink'in sahibinde kalır.
+4. Echoink olduğu gibi verilir; hiçbir garantisi yoktur.
+5. Başkasının sesini izni olmadan klonlayamaz, Echoink'i insanları aldatmak
+   için kullanamazsınız.
+6. Echoink ile gelen veya kurulum sırasında indirilen üçüncü taraf parçalar
+   kendi lisanslarına tabidir. Bu metin o lisansların size verdiği hakları
+   kısıtlamaz.
+
+
+ECHOINK TRIAL PERMISSION
+
+1. You may use Echoink free of charge, only to try it out and only for
+   personal use.
+2. You may not give your copy to anyone else, publish it or sell it.
+   Only the owner of Echoink distributes Echoink.
+3. The rights to the program and the logo remain with the owner of Echoink.
+4. Echoink is provided as is, without any warranty.
+5. You may not clone another person's voice without their permission, or use
+   Echoink to deceive people.
+6. Third-party parts that come with Echoink or are downloaded during setup
+   are subject to their own licenses. This text does not restrict the rights
+   those licenses give you.

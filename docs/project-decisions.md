@@ -84,7 +84,7 @@ Biçim: tarih, karar, gerekçe, onaylayan. Yeni kararlar sona eklenir.
 
 ## 2026-12-26 — Paketleme geçici seçimi (ECH-007)
 - Karar (geçici): ZIP klasörü ve PowerShell 5.1 betikleri. Program `%LOCALAPPDATA%\Programs\Echoink`, veri `%LOCALAPPDATA%\Echoink` altında; çevrimdışı kit ayrı klasör; uv 0.11.8 pakete konur.
-- Ek (geçici): Kurulum ve güncelleme yan klasörde hazırlanıp ad değiştirerek yapılır; Chatterbox çalıştırıcısı `echoink-pin.txt` ile sürümlenir, işaretsiz kurulum `-ReplaceManual` olmadan değiştirilmez. Yeni bağımlılık yok. Lisans satırları kapanana kadar paket ve kit yalnız kendi bilgisayarında kullanılır.
+- Ek (geçici): Kurulum ve güncelleme yan klasörde hazırlanıp ad değiştirerek yapılır; Chatterbox çalıştırıcısı `echoink-pin.txt` ile sürümlenir, işaretsiz kurulum `-ReplaceManual` olmadan değiştirilmez. Yeni bağımlılık yok. Lisans satırları kapanana kadar paket ve kit yalnız kendi bilgisayarında kullanılır (`setup.exe` için 27 Aralık'taki [deneme kararı](#2026-12-27--setupexe-deneme-için-verilebilir) geçerlidir).
 - Doğrulama: betikler çalıştırılmadı (NOT RUN).
 - Onaylayan: proje sahibi onayı yok
 
@@ -121,9 +121,17 @@ Biçim: tarih, karar, gerekçe, onaylayan. Yeni kararlar sona eklenir.
 - Karar: `cmd/echoink-setup`, paket ZIP'ini içinde taşıyan küçük bir Go/Win32 programıdır; ZIP'i geçici klasöre açıp mevcut `install.ps1` betiğini çalıştırır. Motor ve modeller içine girmez.
 - Gerekçe: Teknik olmayan kişiler PowerShell komutu yazmadan deneyebilsin; kurulum kuralları ve SHA-256 denetimi tek yerde, betiklerde kalsın.
 - Ek (lisans incelemesi): uv artık pakete konmaz (26 Aralık'taki geçici seçimin yerine geçer); Chatterbox kurulumunda resmî sürüm ZIP'inden iner, ZIP ve `uv.exe` özeti tutmadan çalışmaz. Böylece uv'nin üçüncü taraf bildirimleri paketin yükümlülüğü olmaz. Echoink'in kullanım metni `packaging/licenses/echoink.txt` dosyasından gelir; metin yoksa paket oluşmaz.
-- Risk: Dosya imzasızdır, Windows uyarı gösterebilir. uv'nin resmî sürüm sayfası kapanırsa internetten Chatterbox kurulumu durur; çevrimdışı kit etkilenmez. Dışarı verilmesi lisans sonucuna bağlıdır.
+- Risk: Dosya imzasızdır, Windows uyarı gösterebilir. uv'nin resmî sürüm sayfası kapanırsa internetten Chatterbox kurulumu durur; çevrimdışı kit etkilenmez.
 - Yeni bağımlılık: yok.
 - Onaylayan: müdür görevi (G-32)
+
+## 2026-12-27 — setup.exe deneme için verilebilir
+- Karar: Proje sahibi `echoink-setup.exe` dosyasını denemeleri için başkalarına verebilir. Dosyayı yalnız kendisi verir; alan kişi yalnızca denemek için kullanır, başkasına veremez, dağıtamaz. Koşullar `packaging/licenses/echoink.txt` içindedir.
+- Sınır: Çevrimdışı kit başkasına verilmez; ZIP paketi de yalnız kendi bilgisayarında kullanılır. `-EchoinkLicense` ile üretilen deneme çıktısı verilmez.
+- Gerekçe: `setup.exe` motor, model, Python paketi ve uv taşımaz; bunlar alıcının bilgisayarına resmî kaynaktan iner. Logoyu proje sahibi kendisi yaptı.
+- Risk: [Lisans envanterindeki](licenses.md) açık satırlar kapanmadı; hazır sesin (`conds.pt`) kime ait olduğu bilinmiyor, kurulum penceresi bunu söyler. İzin metnini hukukçu incelemedi. Dosya imzasızdır.
+- Yeni bağımlılık: yok.
+- Onaylayan: kullanıcı (2026-12-27)
 
 ## Açık kararlar
 

@@ -26,7 +26,7 @@ Durum: 2026-12-26 tarihinde web okumasıyla kontrol edildi. **Hukuki görüş de
 | Gömülü Python | 3.11.9 | PSF v2 ve geçmiş lisanslar | Evet (kaynak ağacı; embed ZIP'indeki LICENSE.txt açılmadı) | PSF sözleşmesi ve telif bildirimi korunur; değişiklik yapılırsa özetlenir (Echoink değiştirmiyor) | [LICENSE](https://raw.githubusercontent.com/python/cpython/v3.11.9/LICENSE) |
 | Python ile gelen Microsoft çalışma dosyaları | 3.11.9 | Microsoft Distributable Code koşulları | Evet (kaynak ağacı) | Alıcılar en az o kadar koruyucu koşulları kabul eder; bildirimler değişmez; MS markası kullanılmaz; yalnız Windows; kötü amaçlı kullanım yok | [crtlicense.txt](https://raw.githubusercontent.com/python/cpython/v3.11.9/PC/crtlicense.txt) |
 | Embed paketindeki OpenSSL, libffi vb. | 3.11.9 ile gelen | çeşitli | Doğrulanmadı | | |
-| uv (`tools\uv.exe`) | 0.11.8 | MIT veya Apache-2.0 | Evet | Seçilen lisansın metni ve bildirimi | [MIT](https://raw.githubusercontent.com/astral-sh/uv/0.11.8/LICENSE-MIT), [Apache](https://raw.githubusercontent.com/astral-sh/uv/0.11.8/LICENSE-APACHE) |
+| uv (pakette yok; yalnız Seslendirme seçilince resmî sürümden iner) | 0.11.8 | MIT veya Apache-2.0 | Evet | Echoink dağıtmıyor; dağıtsaydı seçilen lisansın metni ve bildirimi | [MIT](https://raw.githubusercontent.com/astral-sh/uv/0.11.8/LICENSE-MIT), [Apache](https://raw.githubusercontent.com/astral-sh/uv/0.11.8/LICENSE-APACHE) |
 | uv ikilisine derlenmiş Rust kitaplıkları | 0.11.8 ile gelen | çeşitli | Doğrulanmadı | | |
 | PyTorch | 2.6.0+cu124 | BSD tarzı, 3 koşul | Evet (v2.6.0 etiketi) | İkili dağıtımda bildirim, koşullar ve ret metni; isimle onay ima edilmez | [LICENSE](https://raw.githubusercontent.com/pytorch/pytorch/v2.6.0/LICENSE) |
 | torchaudio | 2.6.0+cu124 | BSD-2 | Evet (v2.6.0 etiketi) | BSD bildirimi | [LICENSE](https://raw.githubusercontent.com/pytorch/audio/v2.6.0/LICENSE) |
@@ -80,8 +80,8 @@ LGPL-2.1 ve GCC istisnasının metinleri açılmadı. **Tahmin:** LGPL için kit
 
 | Biçim | Sonuç |
 |---|---|
-| (a) Yalnız yazıya çevirme kurulumu (küçük setup) | **Şu koşulla:** `go.txt` eklenir (betik ekliyor); Echoink için kullanım notu ve logonun hakkı netleşir. `uv.exe` yalnız seslendirme kurulumunda kullanılıyor; bu biçime konmazsa uv koşulu da kalkar |
-| (b) Seslendirme seçenekli kurulum | **Şu koşulla:** (a) + `uv.exe` pakette kalacaksa uv'nin üçüncü taraf bildirimi eklenir; alıcıya hazır sesin kime ait olduğunun bilinmediği ve model kartındaki kötüye kullanmama uyarısı söylenir |
+| (a) Yalnız yazıya çevirme kurulumu (küçük setup) | **Deneme için verilebilir** ([karar](project-decisions.md)): `go.txt` ve `echoink.txt` pakette, logo kullanıcının kendi işi, `uv.exe` pakette yok |
+| (b) Seslendirme seçenekli kurulum | **Deneme için verilebilir** ([karar](project-decisions.md)): (a) + kurulum penceresi hazır sesin kime ait olduğunun bilinmediğini ve kötüye kullanmama uyarısını gösterir. `conds.pt` satırı açık kalır |
 | (c) Her şeyi içeren çevrimdışı kit | **Engel var (eksik iş, görülen bir yasak değil):** NVIDIA dağıtım koşulları alıcıya kabul ettirilmiyor; Intel OpenMP, libuv, zlib ve "diğer paketler" lisansları doğrulanmadı; LGPL/GPL/MPL kaynakları hazır değil; `conds.pt` sesi belirsiz |
 
 ### Açık satırlar: ne zaman sorun
@@ -95,14 +95,14 @@ LGPL-2.1 ve GCC istisnasının metinleri açılmadı. **Tahmin:** LGPL için kit
 | Parça | Durum | Pakete gereken metin |
 |---|---|---|
 | Echoink EXE'leri; Go çalışma zamanı | `go.mod` içinde üçüncü taraf modül yok (kanıt); Go BSD-3 | `licenses\go.txt` (var) |
-| Betikler, worker kaynakları, manifestler | Worker `.py` dosyalarında başkasından alındığını gösteren not aramada bulunmadı; satır satır karşılaştırılmadı | Echoink'in kendi notu: `licenses\echoink.txt` (**yok, karar bekliyor**) |
-| `uv.exe` 0.11.8 | MIT veya Apache-2.0. İçine derlenenlerden [astral-pubgrub](https://github.com/astral-sh/pubgrub/blob/main/LICENSE) (lisans ana daldan görüldü) ve [option-ext](https://crates.io/api/v1/crates/option-ext/0.2.0) **MPL-2.0**; `ring`, `aws-lc-sys` de [Cargo.lock](https://raw.githubusercontent.com/astral-sh/uv/0.11.8/Cargo.lock) içinde, lisansları doğrulanmadı | `licenses\uv.txt` (var) + `licenses\uv-third-party.txt` (**yok**: tüm Rust bağımlılık bildirimleri ve MPL parçaların kaynak adresleri). Seçenek: `uv.exe` pakete konmaz, sabit SHA-256 ile resmî sürümden indirilir |
-| Logo ve simgeler (EXE içinde) | `docs/design/logo.png` dosyasından üretiliyor; görselin kimin olduğu veya hangi araçla yapıldığı kayıtlı değil | Proje sahibi hakkını doğrular |
-| Kurucu programın kendi çalıştırıcı kodu | Araç bu incelemede belli değildi | Seçilen aracın lisansı |
+| Betikler, worker kaynakları, manifestler | Worker `.py` dosyalarında başkasından alındığını gösteren not aramada bulunmadı; satır satır karşılaştırılmadı | Echoink'in deneme izni: `licenses\echoink.txt` (var; kaynağı `packaging/licenses/echoink.txt`) |
+| `uv.exe` 0.11.8 (**pakette yok**) | Yalnız Seslendirme seçilince resmî sürümden iner, sabit SHA-256 ile doğrulanır. MIT veya Apache-2.0. İçine derlenenlerden [astral-pubgrub](https://github.com/astral-sh/pubgrub/blob/main/LICENSE) (lisans ana daldan görüldü) ve [option-ext](https://crates.io/api/v1/crates/option-ext/0.2.0) **MPL-2.0**; `ring`, `aws-lc-sys` de [Cargo.lock](https://raw.githubusercontent.com/astral-sh/uv/0.11.8/Cargo.lock) içinde, lisansları doğrulanmadı | Dağıtılmadığı için yok. Yeniden pakete konursa uv metni, tüm Rust bağımlılık bildirimleri ve MPL parçaların kaynak adresleri gerekir |
+| Logo ve simgeler (EXE içinde) | `docs/design/logo.png` dosyasından üretiliyor; logoyu proje sahibi kendisi yaptı (kendi beyanı, 2026-12-27) | Ek metin gerekmez; hakkın sahibinde kaldığı `echoink.txt` içinde yazar |
+| Kurucu programın kendi çalıştırıcı kodu | `cmd/echoink-setup`, Echoink'in kendi Go kodu; üçüncü taraf kurucu aracı yok | `echoink.txt` ve `go.txt` |
 
 ## Üç dağıtım durumu
 
-Betiklerin yaptığı (NOT RUN): `build-package.ps1` pakete `licenses.md`, `licenses\go.txt` ve `licenses\uv.txt` koyar. `make-offline-kit.ps1` bunlara gömülü Python'un `LICENSE.txt` dosyasını ve `site-packages` içindeki `*.dist-info` lisans ve bildirim dosyalarını ekler, bulamadıklarını `licenses\EKSIK.md` içine yazar; aşağıdaki diğer dosyaları toplamaz. Bu nedenle aşağıdaki `licenses\` adlarının çoğu öneridir ve henüz yoktur.
+Betiklerin yaptığı: `build-package.ps1` pakete `licenses.md`, `licenses\echoink.txt` ve `licenses\go.txt` koyar. `make-offline-kit.ps1` bunlara gömülü Python'un `LICENSE.txt` dosyasını ve `site-packages` içindeki `*.dist-info` lisans ve bildirim dosyalarını ekler, bulamadıklarını `licenses\EKSIK.md` içine yazar; aşağıdaki diğer dosyaları toplamaz. Bu nedenle aşağıdaki `licenses\` adlarının çoğu öneridir ve henüz yoktur.
 
 ### 1. Yalnız kendi bilgisayarında kullanım
 
@@ -111,10 +111,10 @@ Betiklerin yaptığı (NOT RUN): `build-package.ps1` pakete `licenses.md`, `lice
 
 ### 2. İlk kurulumda resmî kaynaktan indiren paket
 
-ZIP'in kendisi Echoink EXE'lerini (içinde Go) ve `uv.exe`'yi dağıtır. Python, torch, paketler, motor ve modeller kullanıcının bilgisayarına resmî kaynaktan iner.
+Paketin kendisi yalnız Echoink'in dosyalarını ve EXE'lerini (içinde Go) dağıtır. uv, Python, torch, paketler, motor ve modeller kullanıcının bilgisayarına resmî kaynaktan iner.
 
+- `licenses\echoink.txt` (Echoink deneme izni)
 - `licenses\go.txt` (Go BSD-3)
-- `licenses\uv.txt` (uv MIT metni; uv'nin Rust bağımlılık bildirimleri doğrulanmadı)
 - `licenses.md` (indirilen bileşenleri ve bağlantılarını bildirir)
 
 Öneri: kurulum belgesine, indirilen bileşenlerin koşullarını kullanıcının kabul ettiği yazılsın.
@@ -135,12 +135,6 @@ ZIP'in kendisi Echoink EXE'lerini (içinde Go) ve `uv.exe`'yi dağıtır. Python
 
 **Öneri:** `conds.pt` izni, Intel OpenMP / libuv / zlib metinleri ve "diğer paketler" satırı kapanmadan çevrimdışı kit başkasına verilmesin.
 
-## Echoink'in kendi lisansı (karar proje sahibinin)
+## Echoink'in kendi lisansı
 
-| Seçenek | Sonuç |
-|---|---|
-| Kapalı, yalnız deneme izni | "Deneyebilirsin, başkasına verme" diyen kısa not; sonradan açık lisans verilebilir |
-| MIT | Herkes kullanır, değiştirir, dağıtır, satabilir; kısa; açık patent hükmü yok |
-| Apache-2.0 | MIT gibi serbest; ek olarak açık patent hükmü ve NOTICE düzeni |
-
-**Öneri:** birkaç kişilik deneme için kapalı deneme izni. `LICENSE` dosyası oluşturulmadı.
+Proje sahibi 2026-12-27'de kapalı deneme iznini seçti. Metin yalnız `packaging/licenses/echoink.txt` dosyasında (pakette `licenses\echoink.txt`) durur; hukukçu incelemedi. Açık kaynak lisansı verilmedi, sonradan verilebilir.
