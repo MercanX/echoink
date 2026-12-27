@@ -142,6 +142,11 @@ try {
     try { $message = Get-Failure { Remove-Previous $previous $target @{} } } finally { $handle.Dispose() }
     Check 'tasinamayan dosyada hata; klasor, dosya, manifest duruyor' ($message -and (Test-Path "$previous\kilitli.txt") -and (Test-Path "$previous\install-manifest.json"))
 
+    Write-Host '--- -WhatIf altinda ozet'
+    $WhatIfPreference = $true
+    try { $ok = Test-Hash $source $sha } catch { $ok = $false } finally { $WhatIfPreference = $false }
+    Check 'uninstall -WhatIf icin ozet denetimi calisir' $ok
+
     Write-Host '--- uv ozeti'
     $pins = Get-Content "$PSScriptRoot\..\pins.json" -Raw | ConvertFrom-Json
     $uv = Get-Command uv.exe -ErrorAction SilentlyContinue

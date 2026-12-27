@@ -2,7 +2,21 @@
 
 **Geçici seçim.** ZIP'lenmiş paket klasörü ve Windows PowerShell 5.1 betikleri. Gerekçe: ek paketleme aracı ve yeni bağımlılık gerektirmez, yönetici hakkı istemez, kurulum kaydıyla geri alınabilir, motor ve modeller ayrı indirilebilir. Inno Setup, WiX veya MSIX gibi bir kurucu seçilmedi; imzalama, "Uygulamalar" listesinde kayıt ve grafik sihirbaz yoktur.
 
-**Durum: uçtan uca deneme yarım (2026-12-27).** [Deneme planının](#deneme-planı) 0–2. adımları geçti. 3. adımda Ctrl+C yerine yalnız `curl` süreci durduruldu: betik hata verdi, `.partial` kalmadı, yeniden çalıştırma modeli kurdu. 4. adım (Chatterbox) paketleri kurduktan sonra, deneme aracının süre sınırında durduruldu; tamamlanmadı. 5–8. adımlar NOT RUN. Sözdizimi ve `common.ps1` işlevleri şu komutla denenir (gerçek kurulum yapmaz, `%TEMP%` altında çalışır):
+**Durum (2026-12-27): [deneme planı](#deneme-planı) geliştirme makinesinde, eksikleriyle denendi.** Temiz veya internetsiz ikinci bilgisayar denemesi değildir.
+
+| Adım | Sonuç |
+|---|---|
+| 0–2 sözdizimi, paket, whisper | geçti |
+| 3 kesilen indirme | kısmen: Ctrl+C yerine yalnız `curl` durduruldu; `.partial` kalmadı, yeniden çalıştırma kurdu |
+| 4 Chatterbox | geçti (ikinci çalıştırmada). Yarıda durdurulan ilk kurulumdan `python.yeni-*`, `site-packages.yeni-*` ve `python-embed-*.zip` kaldı; elle silinir |
+| 5 güncelleme | geçti; uygulama açıkken reddetme NOT RUN |
+| 6 çevrimdışı kit | kit (`-Models base`) 8 718 921 148 bayt, 24 625 dosya; kitten kurulum indirmesiz geçti, `doctor` iki motoru ve `base` modelini `ok` gösterdi. Kurulan kopyayla TTS ve STT NOT RUN (ekran kartı belleği doluydu); fazla dosya denetimi NOT RUN |
+| 7 kaldırma | geçti (aşağıdaki `-WhatIf` düzeltmesiyle) |
+| 8 Türkçe karakterli yol | NOT RUN |
+
+`-WhatIf` hatası düzeltildi: PowerShell 5.1'de kaldırma önizlemesi `The property 'Hash' cannot be found` hatasıyla duruyordu (bir şey silmeden). **Düzeltmeden önce oluşturulan paket ve kitlerde, onlardan kurulan kopyalarda hata durur**; önizleme için yeni paketin `uninstall.ps1` betiğini `-InstallDir` ile kullanın.
+
+Sözdizimi ve `common.ps1` işlevleri şu komutla denenir (gerçek kurulum yapmaz, `%TEMP%` altında çalışır):
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File packaging\tests\test-common.ps1
@@ -92,7 +106,7 @@ powershell -ExecutionPolicy Bypass -File D:\echoink-kit\app\install.ps1 -Kit D:\
 
 - `-Models` kitte bulunanlarla aynı verilmelidir.
 - Kit sürücü köküne konmaz. İçine dosya eklemeyin: `SHA256SUMS.txt` listesinde olmayan tek dosya (ör. `Thumbs.db`) bile kurulumu durdurur.
-- Beklenen boyut en az Chatterbox modeli 3,2 GB ve ortam 5 GB'dır (worker README'deki değerler; kit ölçülmedi).
+- `-Models base` ile ölçülen kit 8,7 GB'dır (2026-12-27).
 - `SHA256SUMS.txt` bozulmayı yakalar, kötü niyetli değiştirmeye karşı korumaz: motor ve modeller ayrıca sabit özetlerle doğrulanır, Python paketleri yalnız bu listeyle.
 - **Kit yalnız kendi bilgisayarınızda kullanım içindir.** `licenses\` taşınan paketlerde bulunan lisans dosyalarını, `licenses\EKSIK.md` bulunamayanları listeler.
 

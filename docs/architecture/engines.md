@@ -47,5 +47,6 @@ Sabitlenen sürüm [karar kaydında](../project-decisions.md), sayılar [Lab](..
 - CPU üretimi sesten çok daha yavaştır (RTF 14–17); etkileşimli kullanım için uygunluğu proje sahibinin kararıdır.
 - Model yüklemesi `load` sırasında iptal edilemez.
 - Model dosyaları SHA-256 ile doğrulanmadan yüklenmez. Doğrulamayı paralelleştirmek veya içe aktarmayla aynı anda yürütmek denendi, toplam süre kısalmadı ([Lab](../lab.md#yükleme-hazırlığı-aşama-aşama-2026-12-27)).
+- Yüklemede, checkpoint'in hemen üzerine yazdığı rastgele başlangıç ağırlıkları atlanır (2026-12-27): CUDA'da `engine.load` ortancası 27,12 sn'den 18,61 sn'ye indi ([Lab](../lab.md#tam-yükleme-cuda-2026-12-27)). Risk: model veya torch sürümü değişirse checkpoint'in yazmadığı bir tensör ilklenmemiş kalabilir; tensör karşılaştırması yinelenmelidir.
 - Sayı ve tarih için ayrı bir Türkçe normalizasyon katmanı eklenmedi; telaffuz dinlenerek değerlendirilecek.
 - Almanca (2026-12-27): motorun kendi sesiyle CPU'da üretilen iki cümlelik sentetik WAV, whisper.cpp `base` ile `de` ve `auto` seçiminde `de` olarak yazıya döndü. Duman denemesidir; dinlenerek telaffuz değerlendirmesi, CUDA'da Almanca üretim ve gerçek konuşmayla WER/CER NOT RUN.

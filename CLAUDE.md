@@ -8,6 +8,7 @@ Windows için yerel konuşma-yazı (STT), yazı-ses (TTS) ve izinli ses klonlama
 - ECH-003 sürüyor: Chatterbox worker'ı RTX 2060'ta TR/FR/EN ses üretti; CPU'da aralıklı çökme var, izinli ses örneğiyle profil NOT RUN.
 - ECH-005 sürüyor: Windows masaüstü uygulamasında kısayol, dikte, seslendirme, Not Defteri'ne yapıştırma, kilit ve uyku gerçek kullanımda çalıştı; diğer uygulamalar, çıkışta süreç kalmaması ve arayüz dili değişimi NOT RUN.
 - ECH-006 sürüyor: CLI komutları, ses profilleri ve ortak servis (`internal/app`) çalışıyor; açık uygulamaya iletme (IPC) masaüstüne bağlandı ve taklitle test edildi, gerçek uygulamayla NOT RUN.
+- ECH-007 sürüyor: kurulum, güncelleme, kit ve kaldırma betikleri geliştirme makinesinde denendi; temiz ve internetsiz makine NOT RUN, lisans satırları açık.
 
 "Devam" denince önce [docs/session-last.md](docs/session-last.md) okunur.
 

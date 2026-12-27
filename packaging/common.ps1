@@ -92,8 +92,13 @@ function Assert-Kit([string]$Kit) {
     }
 }
 
+# Get-FileHash kullanilmaz: PowerShell 5.1'de -WhatIf altinda bos doner.
 function Test-Hash([string]$Path, [string]$Sha256) {
-    return (Test-Path -LiteralPath $Path -PathType Leaf) -and ((Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash -eq $Sha256)
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $false }
+    $stream = [IO.File]::OpenRead((Get-FullPath $Path))
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { return [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-', '') -eq $Sha256 }
+    finally { $sha.Dispose(); $stream.Dispose() }
 }
 
 # Dosyayi once .partial olarak alir, SHA-256 tutarsa yerine tasir. Source bir

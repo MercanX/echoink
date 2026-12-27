@@ -1,10 +1,10 @@
 # Veriler, kurulum ve dağıtım
 
-Durum: uygulama `engines/`, `models/`, `runtimes/`, `config/`, `voices/`, `output/`, `lab/` ve `temp/` dizinlerini kullanıyor. Kurulum, güncelleme, kaldırma ve çevrimdışı kit betikleri yazıldı ([packaging](../../packaging/README.md), geçici seçim) ama **hiçbiri uçtan uca çalıştırılmadı** (yalnız ortak işlevler geçici klasörde denendi); temiz makinede kurulum denenmedi. Lisans durumu: [envanter](../licenses.md).
+Durum: uygulama `engines/`, `models/`, `runtimes/`, `config/`, `voices/`, `output/`, `lab/` ve `temp/` dizinlerini kullanıyor. Kurulum, güncelleme, kaldırma ve çevrimdışı kit betikleri (geçici seçim) geliştirme makinesinde denendi; adım sonuçları ve eksikler [packaging](../../packaging/README.md) belgesindedir. Temiz veya internetsiz makinede kurulum denenmedi. Lisans durumu: [envanter](../licenses.md).
 
 Program dosyaları veriden ayrı tutulur (`%LOCALAPPDATA%\Programs\Echoink`): güncelleme ve kaldırma veri klasörüne dokunmaz. Silme, kurulum kaydındaki (`install-manifest.json`, `config/installed-components.json`) dosyalarla sınırlıdır.
 
-Kurulum kuralları (betiklerde yazılı, denenmedi):
+Kurulum kuralları (betiklerde yazılı; her kural ayrı ayrı denenmedi):
 
 - Program ve Chatterbox çalıştırıcısı yan klasörde hazırlanıp doğrulandıktan sonra ad değiştirerek yerine geçer; yarıda kalan güncellemede eski sürüm geri alınır. Neden: eski ve yeni paketlerin karışmaması. Çalıştırıcı için güncelleme sırasında ek disk gerekir.
 - `runtimes/chatterbox/python` ve `site-packages` içindeki `echoink-pin.txt`, Python ZIP'i ve kilit dosyalarının özetini tutar. İşaretsiz (elle kurulmuş) klasör silinmez; yalnız `-ReplaceManual` ile yedeklenip değiştirilir.

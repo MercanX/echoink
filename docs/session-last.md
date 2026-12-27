@@ -1,4 +1,4 @@
-# Son oturum (2026-12-26)
+# Son oturum (2026-12-27)
 
 ## Masaüstünü deneme adımları
 İlk gerçek deneme 2026-12-26'da yapıldı ([sonuçlar](#ilk-masaüstü-denemesi-2026-12-26)); aşağıdaki liste kalanlar ve yeniden denemeler içindir. Sonuçlar [ECH-005](tasks/todo/ech-005-windows-masaustu.md) listesine yazılır.
@@ -47,8 +47,8 @@ Kullanıcı kendi bilgisayarında denedi. Çalışanlar:
 - [ECH-002](tasks/todo/ech-002-whisper-stt.md): Türkçe kayıtlarla WER/CER; ilk dikte denemesinde bazı kelimeler hatalıydı.
 - [ECH-003](tasks/todo/ech-003-chatterbox-tts.md): izinli sesle profil (kayıt ve onay gelince), dinleme değerlendirmesi, CPU çökmesinin kök nedeni (worker günlüğünü okuma izni gerekiyor).
 - [ECH-006](tasks/todo/ech-006-cli-ve-ses-profilleri.md): açık uygulamaya iletme (IPC) masaüstüne bağlandı; gerçek uygulama ve motorla deneme 17. ve 19. adımdadır. Yeni servis işlevleri masaüstü ekranına bağlandı; seed yalnız CLI'da. Türkçe harfli kelime ipuçları hâlâ atlanıyor.
-- [ECH-007](tasks/todo/ech-007-kurulum-ve-lisans.md): ECH-007 betikleri düzeltildi, hiçbiri çalıştırılmadı. Sıradaki: proje sahibinin [packaging/README.md](../packaging/README.md) deneme planı. [Geçici seçim](project-decisions.md) onay bekliyor.
-- NOT RUN: izinli sesle profil ve klonlama, aşağıdaki dosyaların dinleme değerlendirmesi, Türkçe doğruluk (WER/CER), kelime listesinin etkisi, CLI ile gerçek mikrofon kaydı ve bu kayıtta gerçek kilit ve uyku, CLI ile hoparlörden çalma, konsolda Ctrl+C, Go üzerinden CPU üretimi, CPU'da sayı/tarih ve teknik metin, kurulum betikleri, temiz ve ikinci makine, fiziksel çevrimdışı kullanım, `gofmt -l cmd internal`, `go test -race` (cgo kapalı).
+- [ECH-007](tasks/todo/ech-007-kurulum-ve-lisans.md): kurulum, güncelleme, kit ve kaldırma geliştirme makinesinde denendi ([sonuçlar ve NOT RUN adımlar](../packaging/README.md)). Sıradaki: kitten kurulan kopyayla TTS/STT ve temiz, internetsiz makine. [Geçici seçim](project-decisions.md) onay bekliyor.
+- NOT RUN: izinli sesle profil ve klonlama, aşağıdaki dosyaların dinleme değerlendirmesi, Türkçe doğruluk (WER/CER), kelime listesinin etkisi, CLI ile gerçek mikrofon kaydı ve bu kayıtta gerçek kilit ve uyku, CLI ile hoparlörden çalma, konsolda Ctrl+C, Go üzerinden CPU üretimi, CPU'da sayı/tarih ve teknik metin, temiz ve ikinci makine, fiziksel çevrimdışı kullanım, `gofmt -l cmd internal`, `go test -race` (cgo kapalı).
 - NOT RUN (masaüstü): gerçek uygulamayla CLI bağlantısı, Not Defteri dışındaki hedefler, eski pano içeriğinin geri gelmesi, tepsi menüsü, açılışta başlatma, ekran ölçekleme, arayüz dilini değiştirme, çıkışta motor süreçlerinin kapanması, uzak oturum ve kullanıcı değişiminde kaydın durması, pencere küçükken kayıt göstergesi.
 - NOT RUN (yeni servis işlevleri): mikrofon değiştirme ve çıkarma, uygulamadan model indirme, `stt --clipboard` ile gerçek pano, gerçek motorla çeviri ve seed.
 - `internal/voice` testleri önceki oturumda Windows'un virüs uyarısıyla engellenmişti; son değişiklikten sonra engelsiz çalıştı ve geçti. Uyarının nedeni bilinmiyor, yeniden çıkabilir.
