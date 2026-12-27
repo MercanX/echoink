@@ -49,6 +49,9 @@ type Request struct {
 	Seed     *int64 // rastgelelik tohumu, 0 ile MaxSeed arası; nil ise motor seçer
 	// Progress her parçadan önce çağrılır; nil olabilir. Beklemeden dönmelidir.
 	Progress func(chunk, chunks int)
+	// Loading yalnız model bellekte değilse, yükleme başlarken bir kez çağrılır;
+	// nil olabilir. Beklemeden dönmelidir.
+	Loading func()
 }
 
 // Validate motoru başlatmadan anlaşılabilen hataları bulur.

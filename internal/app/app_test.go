@@ -119,6 +119,35 @@ func addVoice(t *testing.T, a *App, dir, name string) {
 	}
 }
 
+// "Model yükleniyor" yalnız model bellekte değilken bildirilir.
+func TestSpeakReportsLoadingOnlyWhenModelLoads(t *testing.T) {
+	a, dir, _ := openWithWorker(t)
+	speak := func(when string, want ...Stage) {
+		t.Helper()
+		var got []Stage
+		_, err := a.Speak(context.Background(), TTSRequest{
+			Text: "Merhaba", Language: "tr", Voice: BuiltinVoice, Device: "cuda", Output: filepath.Join(dir, "ses.wav"),
+			Progress: func(p Progress) {
+				if p.Stage != StageGenerating {
+					got = append(got, p.Stage)
+				}
+			},
+		})
+		if err != nil {
+			t.Fatalf("%s: %v", when, err)
+		}
+		if fmt.Sprint(got) != fmt.Sprint(want) {
+			t.Errorf("%s: aşamalar = %v, beklenen %v", when, got, want)
+		}
+	}
+	speak("ilk üretim", "queued", "starting", "loading")
+	speak("model bellekteyken", "queued", "starting")
+	if err := a.UnloadSpeech(); err != nil {
+		t.Fatal(err)
+	}
+	speak("bellekten atıldıktan sonra", "queued", "starting", "loading")
+}
+
 // Süren ve sırada bekleyen üretim; kapatma, bellekten atma veya profil silme ile
 // iptal hatası verir ve çıktı bırakmaz.
 func TestSpeakIsCanceledFromOtherGoroutine(t *testing.T) {

@@ -226,8 +226,8 @@ func TestLocales(t *testing.T) {
 	if len(tr) != len(en) {
 		t.Errorf("anahtar sayısı %d / %d", len(tr), len(en))
 	}
-	keys := regexp.MustCompile(`"((?:tab|dictate|speak|voices|words|models|settings|lab|mode|device|lang|tray|status|check|confirm|need|why|hotkey|error|app)\.[a-z_]+)"`)
-	for _, file := range []string{"ui_windows.go", "pages_windows.go", "remote_windows.go", "layout.go"} {
+	keys := regexp.MustCompile(`"((?:tab|dictate|speak|sounds|voices|words|models|settings|lab|mode|device|lang|tray|status|check|confirm|need|why|hotkey|error|app)\.[a-z_]+)"`)
+	for _, file := range []string{"ui_windows.go", "pages_windows.go", "sounds_windows.go", "remote_windows.go", "layout.go"} {
 		src, err := os.ReadFile(file)
 		if err != nil {
 			t.Fatal(err)
@@ -246,6 +246,7 @@ func TestLocales(t *testing.T) {
 		"code." + core.CodeClipboardFailed, "code." + core.CodeThreadsInvalid,
 		"notice.cpu_slow", "notice.voice_setting_not_updated", "notice.words_unsupported", "notice.words_overflow",
 		"notice.lab_records_skipped",
+		"keep.h0", "keep.h3", "keep.h12", "keep.h24", "keep.h72", "keep.h168",
 	} {
 		if tr[k] == "" {
 			t.Errorf("kodun metni yok: %s", k)
@@ -299,6 +300,14 @@ func hiddenUI(t *testing.T, s fakeSTT) (*ui, *rig) {
 	u.dict.stt, u.dict.record, u.dict.send = s, r.d.record, r.d.send
 	u.microphones = func() ([]audio.Device, error) {
 		return []audio.Device{{ID: "a", Name: "Masa"}, {ID: "b", Name: "Kulaklık"}}, nil
+	}
+	u.confirm = func(text string) bool {
+		t.Errorf("beklenmeyen soru: %q", text)
+		return false
+	}
+	u.playFile = func(context.Context, string) error {
+		t.Error("beklenmeyen çalma")
+		return nil
 	}
 	u.install = func(context.Context, string, func(int64, int64)) error {
 		t.Error("düğmeye basılmadan indirme başladı")

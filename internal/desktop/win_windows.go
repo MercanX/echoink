@@ -41,6 +41,7 @@ var (
 	procSetForegroundWindow   = user32.NewProc("SetForegroundWindow")
 	procSetTimer              = user32.NewProc("SetTimer")
 	procKillTimer             = user32.NewProc("KillTimer")
+	procInvalidateRect        = user32.NewProc("InvalidateRect")
 	procMessageBox            = user32.NewProc("MessageBoxW")
 	procLoadCursor            = user32.NewProc("LoadCursorW")
 	procLoadIcon              = user32.NewProc("LoadIconW")
@@ -228,9 +229,9 @@ func messageBox(owner uintptr, title, text string, flags uintptr) uintptr {
 	return r
 }
 
-// themeControls düğmelere Windows'un güncel görünümünü verir. Exe'ye kaynak
-// gömecek araç olmadığından shell32'nin hazır bildirimi kullanılır; başarısız
-// olursa yalnız klasik görünüm kalır.
+// themeControls düğmelere Windows'un güncel görünümünü verir. Exe'ye
+// yalnız simge gömülür, bildirim (manifest) gömülmez; shell32'nin hazır
+// bildirimi kullanılır. Başarısız olursa yalnız klasik görünüm kalır.
 func themeControls() {
 	var dir [260]uint16
 	n, _, _ := procGetSystemDirectory.Call(uintptr(unsafe.Pointer(&dir[0])), uintptr(len(dir)))

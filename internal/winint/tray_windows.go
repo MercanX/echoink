@@ -17,7 +17,8 @@ var (
 	procPostMessage         = user32.NewProc("PostMessageW")
 )
 
-// Icon Windows'un hazır simgelerinden biridir.
+// Icon tepside gösterilen durumdur. Değeri, uygulamanın kendi simgesi
+// yüklenemezse kullanılan hazır Windows simgesidir.
 type Icon uintptr
 
 const (
@@ -50,7 +51,8 @@ type notifyIconData struct {
 // Tray sistem tepsisindeki simgedir. Pencerenin iş parçacığından kullanılır.
 type Tray struct {
 	Window  uintptr
-	Message uint32 // fare olayları pencereye bu iletiyle gelir
+	Message uint32           // fare olayları pencereye bu iletiyle gelir
+	Icons   map[Icon]uintptr // durumların simge tutamaçları; çağıranındır
 	icon    Icon
 	tip     string
 }
@@ -64,7 +66,10 @@ func (t *Tray) call(op uintptr, d notifyIconData) error {
 }
 
 func (t *Tray) data() notifyIconData {
-	h, _, _ := procLoadIcon.Call(0, uintptr(t.icon))
+	h := t.Icons[t.icon]
+	if h == 0 {
+		h, _, _ = procLoadIcon.Call(0, uintptr(t.icon))
+	}
 	d := notifyIconData{flags: nifMessage | nifIcon | nifTip, msg: t.Message, icon: h}
 	fill(d.tip[:], t.tip)
 	return d

@@ -30,7 +30,6 @@ const (
 	holdPeriod   = 30 // ms
 	closeTimeout = 4 * time.Second
 	suspendWait  = time.Second // Windows uyku iletisine yaklaşık iki saniye tanır
-	spokenLayout = "20060102-150405"
 )
 
 var (
@@ -56,6 +55,8 @@ const (
 	readOnly = 0x4 | 0x40 | 0x800 | wsVScroll
 	list     = wsTabStop | 0x1 | 0x100 | wsVScroll // NOTIFY | NOINTEGRALHEIGHT
 	noPrefix = 0x80
+	report   = wsTabStop | 0x1 | 0x8 | 0x8000 // LVS_REPORT | SHOWSELALWAYS | NOSORTHEADER
+	picture  = 0xE                            // SS_BITMAP
 )
 
 // Sıra Tab tuşunun sırasıdır; etiketler ekran okuyucu için denetimden önce gelir.
@@ -81,6 +82,17 @@ var controls = []control{
 	{idSpeakCancel, pageSpeak, "BUTTON", "speak.cancel", button},
 	{idPlay, pageSpeak, "BUTTON", "speak.play", button},
 	{idSaveAudio, pageSpeak, "BUTTON", "speak.save", button},
+
+	{idSoundKeepLabel, pageSounds, "STATIC", "sounds.keep", 0},
+	{idSoundKeep, pageSounds, "COMBOBOX", "", combo},
+	{idSoundKeepSave, pageSounds, "BUTTON", "sounds.keep_save", button},
+	{idSoundInfo, pageSounds, "STATIC", "", noPrefix},
+	{idSoundList, pageSounds, "SysListView32", "", report},
+	{idSoundPlay, pageSounds, "BUTTON", "sounds.play", button},
+	{idSoundStop, pageSounds, "BUTTON", "sounds.stop", button},
+	{idSoundSave, pageSounds, "BUTTON", "sounds.save", button},
+	{idSoundDelete, pageSounds, "BUTTON", "sounds.delete", button},
+	{idSoundDeleteAll, pageSounds, "BUTTON", "sounds.delete_all", button},
 
 	{idVoiceListLabel, pageVoices, "STATIC", "voices.list", 0},
 	{idVoiceList, pageVoices, "LISTBOX", "", list},
@@ -134,6 +146,7 @@ var controls = []control{
 	{idSaveSettings, pageSettings, "BUTTON", "settings.save", button},
 	{idCheck, pageSettings, "BUTTON", "settings.check", button},
 	{idResetSettings, pageSettings, "BUTTON", "settings.reset", button},
+	{idLogo, pageSettings, "STATIC", "", picture}, // süs: program adı pencere başlığındadır
 
 	{idLabHint, pageLab, "STATIC", "lab.hint", noPrefix},
 	{idLab, pageLab, "EDIT", "", readOnly | wsTabStop},
@@ -157,9 +170,12 @@ type ui struct {
 	// stopSample profil örneği kaydedilirken doludur ve kaydı bitirir.
 	stopSample func()
 	pages
+	soundPage
 
 	hwnd, overlay, font uintptr
-	ctl                 map[int]uintptr
+	icons               [2]uintptr // pencerenin küçük ve büyük simgesi
+	logo                uintptr
+	ctl                map[int]uintptr
 	dpi, page           int
 	tray                winint.Tray
 	trayOK, trayHinted  bool
@@ -222,7 +238,7 @@ func Run(trayOnly bool) error {
 		return errors.Join(err, a.Close())
 	}
 	u.msgShow, u.msgTaskbar = show, registerMessage("TaskbarCreated")
-	u.tray = winint.Tray{Window: u.hwnd, Message: wmTray}
+	u.tray = winint.Tray{Window: u.hwnd, Message: wmTray, Icons: trayIcons()}
 	u.trayOK = u.tray.Add(winint.IconIdle, u.t("app.name")) == nil
 	u.bindHotkey()
 	u.load()
@@ -232,6 +248,7 @@ func Run(trayOnly bool) error {
 	u.registerSession = registerSession
 	u.watchSession()
 	u.startServer(a)
+	u.startSounds(!trayOnly || !u.trayOK)
 	u.loop()
 	if !u.quitting { // ileti döngüsü hatayla bitti
 		u.shutdownWithin(u.closeWait)
@@ -253,6 +270,10 @@ func newUI(a *app.App) (*ui, error) {
 		procSetForegroundWindow.Call(u.hwnd)
 		procSetFocus.Call(u.ctl[idTabs])
 	}
+	u.soundPage = soundPage{sounds: newSounds(a.Home()), playFile: a.PlayFile, makeSpeech: a.Speak, shownKeep: -1}
+	u.confirm = func(text string) bool {
+		return messageBox(u.hwnd, u.t("app.name"), text, 0x4|0x30|0x100) == 6 // Hayır seçili; yalnız Evet onaydır
+	}
 	var prefsErr error
 	u.prefs, prefsErr = loadPrefs(a.Home())
 	var err error
@@ -269,7 +290,7 @@ func newUI(a *app.App) (*ui, error) {
 	}
 
 	themeControls()
-	icc := [2]uint32{8, 0x8} // ICC_TAB_CLASSES
+	icc := [2]uint32{8, 0x8 | 0x1} // ICC_TAB_CLASSES | ICC_LISTVIEW_CLASSES
 	procInitCommonControlsEx.Call(uintptr(unsafe.Pointer(&icc)))
 	inst, _, _ := procGetModuleHandle.Call(0)
 	icon, _, _ := procLoadIcon.Call(0, uintptr(winint.IconIdle))
@@ -286,7 +307,7 @@ func newUI(a *app.App) (*ui, error) {
 	}
 	for _, c := range controls {
 		ex := uint32(0)
-		if c.class == "EDIT" || c.class == "LISTBOX" {
+		if c.class == "EDIT" || c.class == "LISTBOX" || c.class == "SysListView32" {
 			ex = exClientEdge
 		}
 		h, err := createWindow(ex, c.class, "", wsChild|c.style, 0, 0, 10, 10, u.hwnd, uintptr(c.id))
@@ -298,6 +319,7 @@ func newUI(a *app.App) (*ui, error) {
 	for _, id := range []int{idPreview, idText, idWords, idStatus, idLab} {
 		send(u.ctl[id], 0xC5 /* EM_LIMITTEXT */, 0, 0)
 	}
+	u.initSounds()
 	setText(u.ctl[idWordsPath], a.WordsFile())
 	u.enable(idWordsSave, false) // okunamayan liste ezilmesin; loadWords açar
 	// Kayıt göstergesi odağı almaz. Sahibi yoktur: Windows sahipli pencereyi
@@ -312,6 +334,8 @@ func newUI(a *app.App) (*ui, error) {
 	u.initialSize()
 	u.retext()
 	u.arrange()
+	u.setIcons()
+	u.setLogo()
 	u.showPage(pageDictate)
 	u.status(u.t("status.ready"))
 	u.dropSample() // önceki çalışma yarıda kesildiyse kalan örnek
@@ -416,10 +440,16 @@ func (u *ui) handle(hwnd uintptr, msg uint32, wp, lp uintptr) (uintptr, bool) {
 		if hdr.id == idTabs && hdr.code == -551 { // TCN_SELCHANGE
 			u.openPage(int(send(u.ctl[idTabs], 0x130B, 0, 0)))
 		}
+		if hdr.id == idSoundList {
+			u.onSoundList(hdr.code, lp)
+		}
 	case wmHotkey:
 		u.onHotkey()
 	case wmTimer:
-		if wp == holdTimer && !winint.KeyDown(u.hotkey.Key) {
+		switch {
+		case wp == soundTimer:
+			u.cleanSounds()
+		case wp == holdTimer && !winint.KeyDown(u.hotkey.Key):
 			u.endHold()
 		}
 	case wmTray:
@@ -443,6 +473,11 @@ func (u *ui) handle(hwnd uintptr, msg uint32, wp, lp uintptr) (uintptr, bool) {
 		u.setFont()
 		procSetWindowPos.Call(hwnd, 0, uintptr(r.left), uintptr(r.top), uintptr(r.right-r.left), uintptr(r.bottom-r.top), swpNoZOrder|swpNoActivate)
 		u.arrange()
+		u.setIcons()
+		u.setLogo()
+	case wmSysColorChange:
+		u.setLogo()
+		return 0, false // Windows'un kendi işlemi de sürsün
 	case wmClose:
 		if !u.trayOK {
 			u.quit()
@@ -474,6 +509,7 @@ func (u *ui) handle(hwnd uintptr, msg uint32, wp, lp uintptr) (uintptr, bool) {
 			u.sessionOK = false
 		}
 		procDestroyWindow.Call(u.overlay) // sahibi olmadığından kendiliğinden kapanmaz
+		u.freeImages()
 		procPostQuitMessage.Call(0)
 	default:
 		switch {
@@ -532,11 +568,16 @@ func (u *ui) command(id, code int) {
 		if u.spoken == "" {
 			u.status(u.t("need.result"))
 		} else {
-			path := u.spoken
-			u.play(func(ctx context.Context) error { return u.app.PlayFile(ctx, path) })
+			u.playMade(filepath.Base(u.spoken))
 		}
 	case idSaveAudio:
-		u.saveAudio()
+		if u.spoken == "" {
+			u.status(u.t("need.result"))
+		} else {
+			u.copySound(filepath.Base(u.spoken), "echoink.wav")
+		}
+	case idSoundPlay, idSoundStop, idSoundSave, idSoundDelete, idSoundDeleteAll, idSoundKeepSave:
+		u.soundCommand(id)
 	case idVoiceRecord:
 		u.recordSample()
 	case idVoicePlay, idVoiceRename, idVoiceRemove, idVoiceAdd, idVoiceFile:
@@ -784,13 +825,15 @@ func (u *ui) speak() {
 		voice = u.usable()[i-1]
 	}
 	req := app.TTSRequest{Text: text, Voice: voice, Language: pick(voiceLangs, u.selected(idSpeakLang))}
-	dir := filepath.Join(u.app.Home(), "output", "desktop")
-	req.Output = filepath.Join(dir, "echoink-"+time.Now().Format(spokenLayout)+".wav")
+	dir, name := u.sounds.dir(), soundName(time.Now())
+	req.Output = filepath.Join(dir, name)
 	req.Progress = func(p app.Progress) {
 		u.post(func() {
 			switch p.Stage {
 			case app.StageQueued:
 				u.status(u.t("status.queued"))
+			case app.StageStarting:
+				u.status(u.t("status.starting"))
 			case app.StageLoading:
 				u.status(u.t("status.loading"))
 			case app.StageGenerating:
@@ -798,11 +841,13 @@ func (u *ui) speak() {
 			}
 		})
 	}
-	u.run("speech", func(ctx context.Context) func() {
+	release := u.sounds.hold(name) // üretilirken silinmesin
+	started := u.run("speech", func(ctx context.Context) func() {
+		defer release()
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return func() { u.showSpeech(); u.fail(err) }
 		}
-		res, err := u.app.Speak(ctx, req)
+		res, err := u.makeSpeech(ctx, req)
 		return func() {
 			u.showSpeech()
 			if err != nil {
@@ -811,8 +856,12 @@ func (u *ui) speak() {
 			}
 			u.spoken = res.Output
 			u.status(u.withNotices(u.t("status.spoken", res.Audio.Seconds(), res.Output), res.Notices))
+			u.refreshSounds()
 		}
 	})
+	if !started {
+		release()
+	}
 	u.showSpeech()
 }
 
@@ -821,12 +870,16 @@ func (u *ui) showSpeech() {
 	busy := u.tasks.active("speech")
 	u.enable(idSpeakCancel, busy)
 	u.enable(idSpeak, !busy)
+	if !busy {
+		u.playing = ""
+	}
+	u.showSounds()
 }
 
-func (u *ui) play(fn func(context.Context) error) {
+func (u *ui) play(fn func(context.Context) error) bool {
 	if u.stopSample != nil { // çalan ses örnek kaydına karışır
 		u.status(u.t("status.busy"))
-		return
+		return false
 	}
 	started := u.run("speech", func(ctx context.Context) func() {
 		err := fn(ctx)
@@ -836,25 +889,7 @@ func (u *ui) play(fn func(context.Context) error) {
 	if started {
 		u.status(u.t("status.playing"))
 	}
-}
-
-func (u *ui) saveAudio() {
-	src := u.spoken
-	if src == "" {
-		u.status(u.t("need.result"))
-		return
-	}
-	path := chooseFile(u.hwnd, true, "wav", "echoink.wav")
-	if path == "" {
-		return
-	}
-	u.run("files", func(context.Context) func() {
-		data, err := os.ReadFile(src)
-		if err == nil {
-			err = core.WriteFileAtomic(path, data)
-		}
-		return func() { u.done(err, "status.saved", path) }
-	})
+	return started
 }
 
 // --- Ses profilleri ---
@@ -1378,6 +1413,7 @@ func (u *ui) trayMenu() {
 func (u *ui) open() {
 	u.showTop(u.hwnd, 9) // SW_RESTORE
 	u.toFront()
+	u.askSounds(true)
 }
 
 func (u *ui) quit() {
@@ -1559,9 +1595,10 @@ func (u *ui) retext() {
 	u.showSample()
 	u.fillCatalog()
 	u.showLab()
-	tabs := u.ctl[idTabs]
+	u.retextSounds()
+	tabs :=u.ctl[idTabs]
 	send(tabs, 0x1309 /* TCM_DELETEALLITEMS */, 0, 0)
-	for i, key := range []string{"tab.dictate", "tab.speak", "tab.voices", "tab.words", "tab.models", "tab.settings", "tab.lab"} {
+	for i, key := range []string{"tab.dictate", "tab.speak", "tab.sounds", "tab.voices", "tab.words", "tab.models", "tab.settings", "tab.lab"} {
 		item := struct {
 			mask, state, stateMask uint32
 			text                   *uint16
@@ -1636,6 +1673,7 @@ func (u *ui) arrange() {
 		}
 		procSetWindowPos.Call(u.ctl[c.id], 0, uintptr(u.px(p.x)), uintptr(u.px(p.y)), uintptr(u.px(p.w)), uintptr(u.px(p.h)), swpNoZOrder|swpNoActivate)
 	}
+	u.sizeSoundColumns()
 	a := workArea()
 	w, h := u.px(480), u.px(40)
 	procSetWindowPos.Call(u.overlay, 0, uintptr(int(a.left+a.right)/2-w/2), uintptr(int(a.bottom)-h-u.px(24)), uintptr(w), uintptr(h), swpNoZOrder|swpNoActivate)

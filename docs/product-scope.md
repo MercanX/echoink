@@ -40,6 +40,7 @@ Referans örneği süresi ve formatına ilişkin kesin sınır, seçilen Chatter
 
 - Sistem tepsisinde çalışabilen arka plan uygulaması.
 - STT, TTS, ses profilleri, ayarlar ve Lab alanları.
+- Üretilen sesleri listeleme, dinleme, farklı kaydetme ve silme; süresi seçilebilen otomatik silme.
 - Mikrofon, kayıt ve model durumunu görünür göster.
 - Dil, kısayol, motor, model, işlemci iş parçacığı ve uygun donanım seçimi.
 - Kayıt sırasında kaydı durdurma; işlem sırasında iptal.

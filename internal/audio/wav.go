@@ -90,6 +90,21 @@ func LoadWAVLimited(path string, maxSize int64, maxDuration time.Duration) (Clip
 	return DecodeFrom(f)
 }
 
+// FileDuration dosyanın süresini yalnız başlıklarını okuyarak döndürür; dosya
+// açılamazsa veya başlığı bozuksa 0'dır.
+func FileDuration(path string) time.Duration {
+	f, err := os.Open(path)
+	if err != nil {
+		return 0
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return 0
+	}
+	return time.Duration(headerDuration(f, st.Size()) * float64(time.Second))
+}
+
 // headerDuration süreyi saniye olarak yalnız bölüm başlıklarından hesaplar.
 // Bozuk başlıkta 0 döner; ayrıntılı hatayı DecodeWAV verir.
 func headerDuration(f io.ReadSeeker, fileSize int64) float64 {

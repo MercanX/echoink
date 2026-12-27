@@ -71,6 +71,7 @@ type Stage string
 
 const (
 	StageQueued     Stage = "queued"     // önceki üretim bekleniyor
+	StageStarting   Stage = "starting"   // sıra geldi; model bellekteyse yükleme bildirilmez
 	StageLoading    Stage = "loading"    // model yükleniyor; ölçümde 36-138 sn
 	StageGenerating Stage = "generating" // Chunk/Chunks parçası üretiliyor
 )
@@ -453,10 +454,11 @@ func (a *App) Speak(ctx context.Context, req TTSRequest) (_ *TTSResult, failure 
 		report = func(Progress) {}
 	}
 	r.Progress = func(chunk, chunks int) { report(Progress{StageGenerating, chunk, chunks}) }
+	r.Loading = func() { report(Progress{Stage: StageLoading}) }
 
 	report(Progress{Stage: StageQueued})
 	job, err := a.ttsQueue.Submit(ctx, "tts", 0, func(ctx context.Context) error {
-		report(Progress{Stage: StageLoading})
+		report(Progress{Stage: StageStarting})
 		res, err := a.speech.Synthesize(ctx, r) // gerekiyorsa modeli de yükler
 		if err == nil {
 			out.Output, out.Audio, out.Elapsed, out.Chunks = res.Output, res.AudioDuration, res.Elapsed, res.Chunks

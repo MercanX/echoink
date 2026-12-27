@@ -61,6 +61,11 @@ func TestTTSUsesOpenApp(t *testing.T) {
 	var got service.TTSRequest
 	serveApp(t, home, &openApp{speak: func(_ context.Context, r service.TTSRequest) (*service.TTSResult, error) {
 		got = r
+		r.Progress(service.Progress{Stage: service.StageQueued})
+		r.Progress(service.Progress{Stage: service.StageStarting})
+		if r.Text == "yükle" {
+			r.Progress(service.Progress{Stage: service.StageLoading})
+		}
 		r.Progress(service.Progress{Stage: service.StageGenerating, Chunk: 1, Chunks: 1})
 		return &service.TTSResult{Output: r.Output, Device: "cpu", Chunks: 1, Warnings: []string{"dikkat"}}, nil
 	}})
@@ -76,7 +81,13 @@ func TestTTSUsesOpenApp(t *testing.T) {
 	if !strings.Contains(errOut, usedApp) || !strings.Contains(errOut, "Üretiliyor: 1/1") || !strings.Contains(errOut, "Uyarı: dikkat") {
 		t.Errorf("stderr = %s", errOut)
 	}
-	if code, out, _ := run(t, "tts", "--text", "Merhaba", "--output", "ses ğ.wav"); code != 0 || out != abs+"\n" {
+	if strings.Contains(errOut, "Model yükleniyor") {
+		t.Errorf("model yüklenmeden yükleniyor yazıldı: %s", errOut)
+	}
+	if _, _, errOut := run(t, "tts", "--text", "yükle", "--output", "ses ğ.wav"); strings.Count(errOut, "Model yükleniyor") != 1 {
+		t.Errorf("yükleme bildirilmedi: %s", errOut)
+	}
+	if code, out, _ := run(t, "tts", "--text", "Merhaba","--output", "ses ğ.wav"); code != 0 || out != abs+"\n" {
 		t.Errorf("kod=%d stdout=%q", code, out)
 	}
 	// Motor kurulu olmadığından yerelde çalışan komut 3 ile çıkar.

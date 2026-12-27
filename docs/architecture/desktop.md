@@ -13,6 +13,16 @@ bin\echoink-desktop.exe
 - `internal/winint`: kısayol, tepsi, hedef pencere, pano ve metin gönderme, açılışta başlatma.
 - `internal/desktop`: pencere, dikte akışı ve masaüstü ayarları. Motorlara yalnız `internal/app` üzerinden erişir.
 - `locales/tr.json`, `locales/en.json`: arayüz metinleri; exe'ye gömülür.
+- `internal/logogen`: simgeleri ve yazılı logoyu `docs/design/logo.png` dosyasından üretir.
+
+## Logo ve simgeler
+Logo değişirse `go run ./internal/logogen` çalıştırılır ve çıktılar depoya konur: `internal/desktop/assets/` ve `cmd/echoink-desktop/rsrc_windows_amd64.syso`. `go build` exe simgesini bu `.syso` dosyasından kendiliğinden ekler; derleme sırasında üretici çalışmaz.
+
+- Küçük simgelerde ince ayrıntılar atılır ve sembolün içi beyazdır; neden: 16 pikselde ve koyu görev çubuğunda okunabilsin.
+- Tepsi durumları renk ve şekille ayrılır: boşta sembol, kayıtta kırmızı daire, işlemde turuncu kare. Simge yüklenemezse Windows'un hazır simgeleri kullanılır.
+- Yazılı logo Ayarlar sayfasındadır; pencere zemini koyuysa açık renkli olanı çizilir.
+- `echoink.exe` (CLI) simgesizdir.
+- Gerçek tepsi, görev çubuğu ve farklı ekran ölçeklerinde görünüm NOT RUN.
 
 ## Arayüz teknolojisi (geçici seçim)
 Doğrudan Win32 API ve Go standart kütüphanesi. Yeni bağımlılık, WebView kurulumu, web sunucusu ve ağ portu yoktur. Bedeli: görünüm sade Windows denetimleriyle sınırlıdır; koyu tema yoktur. Kalıcı karar proje sahibinindir.
@@ -77,6 +87,17 @@ Kodu bilinen hata ve uyarı arayüz dilinde gösterilir (`code.*`, `notice.*`); 
 
 Buralarda Yazdır sayfasındaki "Metni kopyala" düğmesi kullanılır.
 
+## Sesler
+"Sesler" sayfası `output\desktop\` altındaki sesleri en yenisi üstte listeler; dinleme, durdurma, farklı kaydetme ve onaylı silme buradadır.
+
+- Yalnız bu klasörde doğrudan duran, `echoink-<zaman>.wav` kalıbına uyan normal dosyalar görülür ve silinir. Alt klasör, bağlantı ve başka adlı dosya atlanır; klasörün kendisi bağlantıysa hiçbir şey silinmez.
+- Çalan, üretilen veya kopyalanan ses silinmez. Kopya bu klasöre kaydedilemez; orada otomatik silinebilirdi.
+- "Otomatik silme" Kapalı, 3 saat, 12 saat, 1, 3 veya 7 gündür; ilk değer 3 gün. Süre dosya adındaki üretim zamanından sayılır. Silme açılışta ve uygulama açıkken 10 dakikada bir çalışır. Seçim "Süreyi kaydet" ile geçerli olur; hemen ses silinecekse önce adetle sorulur.
+- Bu sürümden önce üretilmiş sesler için ilk açılışta bir kez sorulur. "Hayır" denirse veya soru kapatılırsa bu sesler otomatik silme dışında kalır. Uygulama tepside gizli başladıysa soru pencere açılana kadar bekler; yanıt kaydedilmeden hiçbir ses otomatik silinmez.
+- Ayar `config\sounds.json` dosyasındadır. Okunamaz veya bozuksa otomatik silme çalışmaz ve sayfada yazar; süre yeniden kaydedilince eski sesler tekrar sorulur. Ayrı dosya olmasının nedeni: diğer ayarlar bozulunca veya sıfırlanınca silme davranışı değişmesin.
+- Silinemeyen dosya diğerlerini durdurmaz, kullanıcıya bildirilir.
+- Gerçek veri klasörü ve ekranla NOT RUN; testler geçici klasör kullanır.
+
 ## Ses profilleri
 - Örnek, WAV dosyası seçilerek veya "Örnek kaydet" düğmesiyle uygulamada kaydedilerek verilir. Mikrofon yalnız bu düğmeyle açılır; aynı düğme ("Kaydı bitir") kaydı bitirir, Esc iptal eder. Örnek kaydı ile dikte aynı anda çalışmaz.
 - Kayıt 16 kHz monodur (servisin bugünkü kaydı); klonlama kalitesine etkisi bilinmiyor.
@@ -89,7 +110,7 @@ Buralarda Yazdır sayfasındaki "Metni kopyala" düğmesi kullanılır.
 ## Ayarlar ve dosyalar
 Ayar kaydı yalnız ekrandaki alanları değiştirir; CLI'nın bu arada yaptığı diğer değişiklikler korunur. Ayar dosyası bozuksa "Varsayılana dön…" onay ister, eski dosyayı yedekler ve yedeğin yolunu gösterir.
 
-Dil, STT modeli, mikrofon, iş parçacığı sayısı, ses aygıtı ve varsayılan ses CLI ile ortaktır. Kayıtlı mikrofon listede yoksa seçim silinmez, "listede bulunamadı" yazısıyla gösterilir. Yalnız masaüstüne ait olanlar Echoink veri klasöründe `config\desktop.json` içindedir. Üretilen sesler `output\desktop\` altında kalır; kendiliğinden silinmez.
+Dil, STT modeli, mikrofon, iş parçacığı sayısı, ses aygıtı ve varsayılan ses CLI ile ortaktır. Kayıtlı mikrofon listede yoksa seçim silinmez, "listede bulunamadı" yazısıyla gösterilir. Yalnız masaüstüne ait olanlar Echoink veri klasöründe `config\desktop.json` içindedir. Üretilen seslerin saklanması [Sesler](#sesler) bölümündedir.
 
 Açılışta başlatma yalnız kullanıcı seçerse `HKCU\...\Run` altına "Echoink" değeri yazar. Değer o anki exe yolunu tutar; exe taşınırsa ayar kapatılıp yeniden açılmalıdır.
 

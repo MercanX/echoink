@@ -44,6 +44,8 @@ type pages struct {
 func (u *ui) openPage(page int) {
 	u.showPage(page)
 	switch page {
+	case pageSounds:
+		u.loadSounds()
 	case pageSettings:
 		u.loadMics()
 	case pageLab:

@@ -25,6 +25,17 @@ const (
 	idPlay
 	idSaveAudio
 
+	idSoundKeepLabel
+	idSoundKeep
+	idSoundKeepSave
+	idSoundInfo
+	idSoundList
+	idSoundPlay
+	idSoundStop
+	idSoundSave
+	idSoundDelete
+	idSoundDeleteAll
+
 	idVoiceListLabel
 	idVoiceList
 	idVoicePlay
@@ -77,6 +88,7 @@ const (
 	idSaveSettings
 	idCheck
 	idResetSettings
+	idLogo
 
 	idLabHint
 	idLab
@@ -87,6 +99,7 @@ const (
 	pageAll = iota - 1
 	pageDictate
 	pageSpeak
+	pageSounds
 	pageVoices
 	pageWords
 	pageModels
@@ -133,6 +146,17 @@ func layout(w, h int) map[int]rect {
 		idSaveAudio:       {m + 384, row, 180, 30},
 	}
 
+	r[idSoundKeepLabel] = rect{m, top + 5, 190, 20}
+	r[idSoundKeep] = rect{m + 194, top + 1, 130, 26}
+	r[idSoundKeepSave] = rect{m + 332, top, 150, 30}
+	r[idSoundInfo] = rect{m, top + 38, cw, 40} // iki satır
+	r[idSoundList] = rect{m, top + 80, cw, row - 8 - (top + 80)}
+	r[idSoundPlay] = rect{m, row, 80, 30}
+	r[idSoundStop] = rect{m + 86, row, 80, 30}
+	r[idSoundSave] = rect{m + 172, row, 130, 30}
+	r[idSoundDelete] = rect{m + 308, row, 134, 30}
+	r[idSoundDeleteAll] = rect{m + 448, row, 128, 30}
+
 	add := row // yeni profil bölümü aşağıya yaslanır, liste büyür
 	r[idVoiceListLabel] = rect{m, top, 300, 20}
 	r[idVoiceList] = rect{m, top + 22, cw - 170, add - 154 - (top + 22)}
@@ -173,6 +197,7 @@ func layout(w, h int) map[int]rect {
 	mic := r[idMic]
 	mic.w = cw - label - 8 // aygıt adları uzundur
 	r[idMic] = mic
+	r[idLogo] = rect{m + label + 276, top + 4*28, 130, 40} // seçimlerin sağındaki boşluk
 	r[idAutoPaste] = rect{m, top + 228, cw, 24}
 	r[idAutoPasteHint] = rect{m + 18, top + 252, cw - 18, 20}
 	r[idAutostart] = rect{m, top + 276, cw, 24}

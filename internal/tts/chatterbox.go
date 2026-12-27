@@ -256,17 +256,28 @@ func (c *Chatterbox) Load(ctx context.Context, device string) error {
 	}
 	ctx, end := c.begin(ctx)
 	defer end()
-	_, err := c.load(ctx, device)
+	_, err := c.load(ctx, device, nil)
 	return err
 }
 
-func (c *Chatterbox) load(ctx context.Context, device string) (*worker, error) {
+// load gerekiyorsa worker'ı başlatıp modeli yükler. loading yalnız gerçekten
+// yükleme yapılacaksa, worker'ın açılışından önce çağrılır; nil olabilir.
+func (c *Chatterbox) load(ctx context.Context, device string, loading func()) (*worker, error) {
 	if err := checkDevice(device); err != nil {
 		return nil, err
+	}
+	announce := func() {
+		if loading != nil {
+			loading()
+			loading = nil
+		}
 	}
 	c.mu.Lock()
 	w, loaded := c.w, c.device
 	c.mu.Unlock()
+	if w == nil || w.exited() || loaded != device {
+		announce()
+	}
 	if w != nil && loaded != "" && loaded != device {
 		c.stop(w) // worker aygıtı ancak yeniden başlatılınca değiştirir
 	}
@@ -280,6 +291,7 @@ func (c *Chatterbox) load(ctx context.Context, device string) (*worker, error) {
 	if ready {
 		return w, nil
 	}
+	announce() // worker yukarıdaki denetimden sonra kapandıysa
 	ctx, stop := context.WithTimeout(ctx, c.LoadTimeout)
 	defer stop()
 	if _, err := w.call(ctx, map[string]any{"op": "load", "device": device}, nil, 0); err != nil {
@@ -307,7 +319,7 @@ func (c *Chatterbox) Synthesize(ctx context.Context, req Request) (*Result, erro
 	}
 	ctx, end := c.begin(ctx)
 	defer end()
-	w, err := c.load(ctx, req.Device)
+	w, err := c.load(ctx, req.Device, req.Loading)
 	if err != nil {
 		return nil, err
 	}
