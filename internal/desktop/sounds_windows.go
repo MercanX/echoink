@@ -20,12 +20,14 @@ const (
 	soundPeriod = 10 * time.Minute // süresi dolan sesler bu aralıkla aranır
 )
 
-// soundPage Sesler sayfasının ve otomatik silmenin durumudur. confirm, playFile
-// ve makeSpeech testte pencere açmamak, ses çalmamak ve motoru çalıştırmamak
-// için değiştirilir.
+// soundPage Sesler sayfasının ve otomatik silmenin durumudur. confirm, savePath,
+// canAsk, playFile ve makeSpeech testte pencere açmamak, ses çalmamak ve motoru
+// çalıştırmamak için değiştirilir.
 type soundPage struct {
 	sounds     *sounds
 	confirm    func(text string) bool
+	savePath   func(suggested string) string // vazgeçilirse boş
+	canAsk     func() bool                   // pencere görünüyor ve üstünde başka soru yok
 	playFile   func(ctx context.Context, path string) error
 	makeSpeech func(context.Context, app.TTSRequest) (*app.TTSResult, error)
 
@@ -359,18 +361,16 @@ func (u *ui) playMade(name string) {
 	u.showSounds()
 }
 
-// copySound sesi kullanıcının seçtiği yere kopyalar.
+// copySound sesi kullanıcının seçtiği yere kopyalar. Ses, dosya penceresi
+// açılmadan korunur: pencere açıkken otomatik silme çalışabilir.
 func (u *ui) copySound(name, suggested string) {
-	path := chooseFile(u.hwnd, true, "wav", suggested)
-	if path == "" {
-		return
-	}
-	u.copySoundTo(name, path)
-}
-
-func (u *ui) copySoundTo(name, path string) {
 	s := u.sounds
 	release := s.hold(name)
+	path := u.savePath(suggested)
+	if path == "" {
+		release()
+		return
+	}
 	started := u.run("files", func(context.Context) func() {
 		defer release()
 		if s.inside(path) {
@@ -427,7 +427,8 @@ func (u *ui) forget(names []string) {
 
 // --- Otomatik silme ---
 
-// saveKeep seçili süreyi kaydeder. Yeni süre hemen ses sildirecekse önce sorar.
+// saveKeep seçili süreyi kaydeder. Yeni süre hemen ses sildirecekse önce sorar ve
+// yalnız soruda sayılanları siler; o sırada süresi dolanlar sonraki taramaya kalır.
 func (u *ui) saveKeep() {
 	i := u.selected(idSoundKeep)
 	if i < 0 || i >= len(keepHours) {
@@ -436,31 +437,34 @@ func (u *ui) saveKeep() {
 	}
 	hours, s := keepHours[i], u.sounds
 	u.run("sounds", func(context.Context) func() {
-		p, err := s.prefs()
-		if err != nil {
-			p = soundPrefs{} // hangi seslerin ayrıldığı bilinmiyor: yeniden sorulur
-		}
+		p := s.known() // ayrılan sesler kurtarılamazsa yeniden sorulur
 		p.KeepHours = hours
 		list, err := s.list(false)
+		names := s.expired(list, p)
 		return func() {
 			if err != nil {
 				u.fail(err)
 				return
 			}
-			if n := len(s.expired(list, p)); n > 0 && !u.confirm(u.t("sounds.confirm_keep", u.keepText(hours), n)) {
+			if len(names) > 0 && !u.confirm(u.t("sounds.confirm_keep", u.keepText(hours), len(names))) {
 				u.shownKeep = -1 // kayıtlı değere dön
 				u.loadSounds()
 				return
 			}
-			u.run("sounds", func(context.Context) func() {
-				err := s.savePrefs(p)
+			u.run("sounds", func(ctx context.Context) func() {
+				p, err := s.change(func(p *soundPrefs) { p.KeepHours = hours })
+				var r removal
+				var cleanErr error
+				if err == nil && len(names) > 0 {
+					r, cleanErr = s.deleteExpired(ctx, names)
+				}
 				return func() {
 					u.done(err, "sounds.keep_saved", u.keepText(hours))
 					u.loadSounds()
 					if err == nil {
+						u.cleaned(r, cleanErr)
 						u.soundsAsked = p.Asked
 						u.askSounds(true)
-						u.cleanSounds()
 					}
 				}
 			})
@@ -493,8 +497,10 @@ func (u *ui) askSounds(visible bool) {
 			list, err = s.list(false)
 		}
 		if err == nil && !p.Asked && len(list) == 0 { // sorulacak ses yok
-			p.Asked = true
-			err = s.savePrefs(p)
+			p, err = s.change(func(p *soundPrefs) { p.Asked = true })
+		}
+		if err == nil && p.Asked {
+			s.ensureSpare()
 		}
 		return func() {
 			if err != nil || p.Asked || !visible {
@@ -513,19 +519,22 @@ func (u *ui) askSounds(visible bool) {
 }
 
 func (u *ui) answerSounds(p soundPrefs, list []sound) {
-	include := !u.quitting && u.confirm(u.t("sounds.ask", len(list), u.keepText(p.KeepHours)))
+	text := u.t("sounds.ask", len(list), u.keepText(p.KeepHours))
+	if p.Lost {
+		text += "\n\n" + u.t("sounds.ask_lost")
+	}
+	include := !u.quitting && u.confirm(text)
 	if u.quitting { // yanıt sayılmaz; sonraki açılışta yeniden sorulur
 		return
 	}
-	if !include {
-		for _, x := range list {
-			p.Excluded = append(p.Excluded, x.Name)
-		}
-	}
-	p.Asked = true
 	s := u.sounds
 	if !u.tasks.start("sounds-ask", func(context.Context) func() {
-		err := s.savePrefs(p)
+		_, err := s.change(func(q *soundPrefs) {
+			q.KeepHours, q.Asked = p.KeepHours, true
+			if !include {
+				q.exclude(list)
+			}
+		})
 		return func() {
 			u.asking = false
 			u.soundsAsked = err == nil
@@ -544,25 +553,76 @@ func (u *ui) answerSounds(p soundPrefs, list []sound) {
 // cleanSounds süresi dolan sesleri arka planda siler. Kayıt sürerken beklenir:
 // iletisi kayıt durumunun üstüne yazılmasın.
 func (u *ui) cleanSounds() {
-	if !u.autoClean || u.quitting || u.dict.current() != idle || u.stopSample != nil {
+	if !u.autoClean || u.cleanWaits() {
 		return
 	}
 	s := u.sounds
 	u.tasks.start("sounds-clean", func(ctx context.Context) func() {
 		r, err := s.clean(ctx)
 		return func() {
-			u.forget(r.removed)
-			if len(r.removed) > 0 {
-				u.refreshSounds()
+			u.cleaned(r, err)
+			if len(r.unsure) > 0 {
+				u.post(func() { u.askClock(r.unsure, r.jump) }) // bekleyen işler geride kalmasın
 			}
-			switch {
-			case err != nil:
-				u.reportClean(u.errText(err))
-			case len(r.failed) > 0:
-				u.reportClean(u.failedText(r))
-			default:
-				u.cleanMsg = ""
+		}
+	}, u.post)
+}
+
+func (u *ui) cleanWaits() bool {
+	return u.quitting || u.dict.current() != idle || u.stopSample != nil
+}
+
+// cleaned otomatik silmenin sonucunu gösterir.
+func (u *ui) cleaned(r removal, err error) {
+	u.forget(r.removed)
+	if len(r.removed) > 0 {
+		u.refreshSounds()
+	}
+	switch {
+	case err != nil:
+		u.reportClean(u.errText(err))
+	case len(r.failed) > 0:
+		u.reportClean(u.failedText(r))
+	default:
+		u.cleanMsg = ""
+	}
+}
+
+// askClock sistem saati sıçradıktan sonra süresi dolmuş görünen sesleri sorar.
+// Evet yalnız sorulanları siler ve saati onaylar; Hayır o anki bütün sesleri
+// otomatik silme dışında bırakır. Pencere görünmüyorsa veya başka soru açıksa
+// sorulmaz, ses de silinmez; pencere açılınca veya sonraki taramada yinelenir.
+func (u *ui) askClock(names []string, jump int) {
+	if u.asking || u.cleanWaits() || !u.canAsk() {
+		return
+	}
+	if _, ok := u.sounds.clock(); ok { // bu arada yanıtlandı
+		return
+	}
+	u.asking = true
+	yes := u.confirm(u.t("sounds.ask_clock", len(names)))
+	if u.quitting {
+		return
+	}
+	s := u.sounds
+	u.asking = u.tasks.start("sounds-ask", func(ctx context.Context) func() {
+		var r removal
+		var err error
+		if yes {
+			r, err = s.deleteExpired(ctx, names)
+		} else {
+			var list []sound
+			if list, err = s.list(false); err == nil {
+				_, err = s.change(func(p *soundPrefs) { p.exclude(list) })
 			}
+		}
+		if err == nil {
+			s.trust(jump)
+		}
+		return func() {
+			u.asking = false
+			u.cleaned(r, err)
+			u.refreshSounds()
 		}
 	}, u.post)
 }

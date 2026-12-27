@@ -274,6 +274,12 @@ func newUI(a *app.App) (*ui, error) {
 	u.confirm = func(text string) bool {
 		return messageBox(u.hwnd, u.t("app.name"), text, 0x4|0x30|0x100) == 6 // Hayır seçili; yalnız Evet onaydır
 	}
+	u.savePath = func(suggested string) string { return chooseFile(u.hwnd, true, "wav", suggested) }
+	u.canAsk = func() bool {
+		shown, _, _ := procIsWindowVisible.Call(u.hwnd)
+		enabled, _, _ := procIsWindowEnabled.Call(u.hwnd) // soru veya dosya penceresi açıkken 0
+		return shown != 0 && enabled != 0
+	}
 	var prefsErr error
 	u.prefs, prefsErr = loadPrefs(a.Home())
 	var err error
@@ -1414,6 +1420,7 @@ func (u *ui) open() {
 	u.showTop(u.hwnd, 9) // SW_RESTORE
 	u.toFront()
 	u.askSounds(true)
+	u.cleanSounds() // saat sorusu pencere açılana kadar beklemiş olabilir
 }
 
 func (u *ui) quit() {

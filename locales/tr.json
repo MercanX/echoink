@@ -30,6 +30,8 @@
   "sounds.confirm_keep": "Otomatik silme \"%s\" olursa %d ses hemen kalıcı olarak silinecek. Devam edilsin mi?",
   "sounds.keep_saved": "Otomatik silme kaydedildi: %s.",
   "sounds.ask": "Daha önce üretilmiş %d ses var. Echoink artık sesleri belirli bir süre sonra otomatik siliyor (şu anki süre: %s; Sesler sekmesinden değiştirilir).\n\nBu eski sesler de otomatik silinsin mi?\n\nEvet: Süresi dolmuş olanlar hemen, diğerleri süreleri dolunca kalıcı olarak silinir.\nHayır: Bu sesler otomatik silinmez; yalnız siz silebilirsiniz.",
+  "sounds.ask_lost": "Dikkat: Otomatik silme ayarı bozulduğu için daha önce \"Hayır\" diyerek ayırdığınız seslerin listesi kurtarılamadı. Evet derseniz o sesler de silinebilir.",
+  "sounds.ask_clock": "Echoink açıkken bilgisayarın saati değişti. Yeni saate göre %d sesin süresi dolmuş görünüyor.\n\nBu sesler silinsin mi?\n\nEvet: Bu sesler hemen kalıcı olarak silinir ve otomatik silme yeni saate göre sürer.\nHayır: Şu an listede olan hiçbir ses otomatik silinmez; yalnız siz silebilirsiniz.",
   "sounds.clean_problem": "Eski sesler otomatik silinirken sorun çıktı.",
   "keep.h0": "Kapalı",
   "keep.h3": "3 saat",

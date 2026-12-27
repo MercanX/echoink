@@ -38,6 +38,8 @@ var (
 	procGetFocus              = user32.NewProc("GetFocus")
 	procGetNextDlgTabItem     = user32.NewProc("GetNextDlgTabItem")
 	procEnableWindow          = user32.NewProc("EnableWindow")
+	procIsWindowEnabled       = user32.NewProc("IsWindowEnabled")
+	procIsWindowVisible       = user32.NewProc("IsWindowVisible")
 	procSetForegroundWindow   = user32.NewProc("SetForegroundWindow")
 	procSetTimer              = user32.NewProc("SetTimer")
 	procKillTimer             = user32.NewProc("KillTimer")

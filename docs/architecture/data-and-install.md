@@ -13,7 +13,7 @@ Kurulum kuralları (betiklerde yazılı, denenmedi):
 
 Ayarlar settings.lock ile sırayla yazılır. settings reset eski dosyayı config\settings-<kimlik>.bak olarak saklar. Açılışta çökmeden kalan geçici klasörler silinir; ayrıntı [güvenlik belgesindedir](security.md).
 
-Saklama süresi: masaüstünde üretilen sesler (`output/desktop`) varsayılan olarak 3 gün sonra otomatik silinir; süre Sesler sayfasından değiştirilir veya kapatılır. Kurallar: [masaüstü](desktop.md#sesler). Farklı kaydedilen kopyalar, CLI çıktıları ve ses profilleri otomatik silinmez.
+Saklama süresi: masaüstünde üretilen sesler (`output/desktop`) varsayılan olarak 3 gün sonra otomatik silinir; süre Sesler sayfasından değiştirilir veya kapatılır. Yarım kalmış üretim dosyaları da en az 1 gün sonra silinir. Kurallar ve saat değişikliğiyle ilgili bilinen sınır: [masaüstü](desktop.md#sesler). Farklı kaydedilen kopyalar, CLI çıktıları ve ses profilleri otomatik silinmez.
 
 ## Yerel dizinler — taslak
 

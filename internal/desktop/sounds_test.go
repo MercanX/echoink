@@ -56,7 +56,7 @@ func (s *sounds) has(name string) bool { return exists(filepath.Join(s.dir(), na
 
 func setKeep(t *testing.T, s *sounds, p soundPrefs) {
 	t.Helper()
-	if err := s.savePrefs(p); err != nil {
+	if _, err := s.change(func(old *soundPrefs) { *old = p }); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -468,12 +468,15 @@ func TestCopySound(t *testing.T) {
 	u := soundUI(t, true)
 	name := addSound(t, u.sounds, time.Hour)
 	inside, outside := filepath.Join(u.sounds.dir(), "kopya.wav"), filepath.Join(t.TempDir(), name)
-	u.copySoundTo(name, inside)
+	path := inside
+	u.savePath = func(string) string { return path }
+	u.copySound(name, name)
 	settleAll(u)
 	if exists(inside) || getText(u.ctl[idStatus]) != u.t("sounds.copy_inside") {
 		t.Error("ses klasörünün içine kopyalandı")
 	}
-	u.copySoundTo(name, outside)
+	path = outside
+	u.copySound(name, name)
 	settleAll(u)
 	u.sounds.now = func() time.Time { return soundsNow.Add(1000 * time.Hour) }
 	if r, err := u.sounds.clean(context.Background()); err != nil || len(r.removed) != 1 {
@@ -481,6 +484,306 @@ func TestCopySound(t *testing.T) {
 	}
 	if data, err := os.ReadFile(outside); err != nil || string(data) != "ses" {
 		t.Errorf("kopya korunmadı: %q, %v", data, err)
+	}
+}
+
+// Dosya penceresi açıkken otomatik silme çalışır; kaydedilecek ses silinmez ve
+// pencere nasıl kapanırsa kapansın koruma kalkar.
+func TestSoundIsProtectedWhileSaveDialogIsOpen(t *testing.T) {
+	for _, page := range []string{"sesler", "seslendir"} {
+		for _, end := range []string{"kaydet", "vazgeç", "yazılamaz", "meşgul"} {
+			u := soundUI(t, true)
+			u.autoClean = true
+			name := addSound(t, u.sounds, 100*time.Hour)
+			target := filepath.Join(t.TempDir(), "kopya.wav")
+			finish := make(chan struct{})
+			dialogs := 0
+			u.savePath = func(string) string {
+				dialogs++
+				u.cleanSounds()
+				settleAll(u)
+				if !u.sounds.has(name) {
+					t.Errorf("%s/%s: pencere açıkken silindi", page, end)
+				}
+				switch end {
+				case "vazgeç":
+					return ""
+				case "yazılamaz":
+					return filepath.Join(filepath.Dir(target), "yok", "kopya.wav")
+				case "meşgul":
+					u.tasks.start("files", func(context.Context) func() { <-finish; return func() {} }, u.post)
+				}
+				return target
+			}
+			if page == "sesler" {
+				openSounds(u)
+				u.selectSound(0, lvSelected)
+				u.command(idSoundSave, 0)
+			} else {
+				u.spoken = filepath.Join(u.sounds.dir(), name)
+				u.command(idSaveAudio, 0)
+			}
+			close(finish)
+			settleAll(u)
+			if dialogs != 1 || exists(target) != (end == "kaydet") {
+				t.Errorf("%s/%s: pencere %d kez açıldı, kopya var %v", page, end, dialogs, exists(target))
+			}
+			if r, err := u.sounds.clean(context.Background()); err != nil || len(r.removed) != 1 {
+				t.Errorf("%s/%s: koruma kalkmadı: %+v, %v", page, end, r, err)
+			}
+		}
+	}
+}
+
+// Onay sorusu açıkken süresi dolan ses soruda sayılmadı; onayla silinmez.
+func TestSaveKeepDeletesOnlyCountedSounds(t *testing.T) {
+	u := soundUI(t, true)
+	u.autoClean = true
+	counted, later := addSound(t, u.sounds, 10*time.Hour), addSound(t, u.sounds, 2*time.Hour)
+	openSounds(u)
+	var asked []string
+	u.confirm = func(text string) bool {
+		asked = append(asked, text)
+		u.sounds.now = func() time.Time { return soundsNow.Add(2 * time.Hour) }
+		return true
+	}
+	u.fillKeep(1) // 3 saat
+	u.command(idSoundKeepSave, 0)
+	settleAll(u)
+	if len(asked) != 1 || !strings.Contains(asked[0], "1 ") || u.sounds.has(counted) || !u.sounds.has(later) {
+		t.Errorf("soru %q, sayılan duruyor %v, sonradan dolan duruyor %v", asked, u.sounds.has(counted), u.sounds.has(later))
+	}
+	u.cleanSounds()
+	settleAll(u)
+	if u.sounds.has(later) {
+		t.Error("sonraki tarama silmedi")
+	}
+}
+
+func breakSetting(t *testing.T, path string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Ayar bozulunca veya kaybolunca "Hayır" ile ayrılan sesler unutulmaz.
+func TestExcludedSoundsSurviveBrokenSetting(t *testing.T) {
+	for _, damage := range []string{"bozuk", "kayıp"} {
+		u := soundUI(t, false)
+		u.autoClean = true
+		kept, other := addSound(t, u.sounds, 100*time.Hour), addSound(t, u.sounds, 50*time.Hour)
+		// Önceki sürümün yazdığı ayar: kopyası yok, açılışta oluşur.
+		if err := os.MkdirAll(filepath.Dir(u.sounds.file()), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(u.sounds.file(), []byte(`{"keep_hours":72,"asked":true,"excluded":["`+kept+`"]}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		u.startSounds(true)
+		settleAll(u)
+		if damage == "bozuk" {
+			breakSetting(t, u.sounds.file())
+		} else if err := os.Remove(u.sounds.file()); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := u.sounds.clean(context.Background()); err == nil {
+			t.Errorf("%s: ayar okunamazken otomatik silme çalıştı", damage)
+		}
+		openSounds(u)
+		asked := answer(u, true)
+		u.fillKeep(1) // 3 saat
+		u.command(idSoundKeepSave, 0)
+		settleAll(u)
+		if len(*asked) != 1 || !strings.Contains((*asked)[0], "1 ") || u.sounds.has(other) || !u.sounds.has(kept) {
+			t.Errorf("%s: soru %q, ayrılan duruyor %v, diğeri duruyor %v", damage, *asked, u.sounds.has(kept), u.sounds.has(other))
+		}
+		if p, err := u.sounds.prefs(); err != nil || p.KeepHours != 3 || !slices.Equal(p.Excluded, []string{kept}) {
+			t.Errorf("%s: %+v, %v", damage, p, err)
+		}
+	}
+}
+
+// Kopya da okunamıyorsa liste kurtarılamaz; soru bunu açıkça söyler.
+func TestLostExclusionsAreStated(t *testing.T) {
+	u := soundUI(t, true)
+	u.autoClean, u.soundsAsked = true, true
+	old := addSound(t, u.sounds, 100*time.Hour)
+	breakSetting(t, u.sounds.file())
+	breakSetting(t, u.sounds.spare())
+	openSounds(u)
+	asked := answer(u, false)
+	u.fillKeep(1)
+	u.command(idSoundKeepSave, 0)
+	settleAll(u)
+	if len(*asked) != 1 || !strings.Contains((*asked)[0], u.t("sounds.ask_lost")) || !u.sounds.has(old) {
+		t.Errorf("soru %q, ses duruyor %v", *asked, u.sounds.has(old))
+	}
+
+	u = soundUI(t, false) // olağan ilk soruda bu uyarı yok
+	addSound(t, u.sounds, time.Hour)
+	asked = answer(u, false)
+	u.startSounds(true)
+	settleAll(u)
+	if len(*asked) != 1 || strings.Contains((*asked)[0], u.t("sounds.ask_lost")) {
+		t.Errorf("ilk soru: %q", *asked)
+	}
+}
+
+// Ayarın kopyası yazılamıyorsa asıl dosya değişmez.
+func TestSettingIsNotSavedWithoutSpare(t *testing.T) {
+	s := testSounds(t)
+	setKeep(t, s, soundPrefs{KeepHours: 72, Asked: true})
+	if err := os.Remove(s.spare()); err != nil {
+		t.Fatal(err)
+	}
+	putFile(t, filepath.Join(s.spare(), "engel"), soundsNow)
+	if _, err := s.change(func(p *soundPrefs) { p.KeepHours = 3 }); err == nil {
+		t.Error("hata bildirilmedi")
+	}
+	if p, err := s.prefs(); err != nil || p.KeepHours != 72 {
+		t.Errorf("%+v, %v", p, err)
+	}
+}
+
+// jumpClock saati ileri veya geri alır; gerçekte hiç süre geçmemiştir.
+func jumpClock(s *sounds, by time.Duration) {
+	now := s.now()
+	s.now = func() time.Time { return now.Add(by) }
+	s.passed = func(time.Time, time.Time) time.Duration { return 0 }
+}
+
+func TestClockJumpAsksBeforeDeleting(t *testing.T) {
+	for _, yes := range []bool{true, false} {
+		u := soundUI(t, true)
+		u.autoClean = true
+		a, b := addSound(t, u.sounds, time.Hour), addSound(t, u.sounds, 2*time.Hour)
+		asked := answer(u, yes)
+		shown := false
+		u.canAsk = func() bool { return shown }
+		u.cleanSounds()
+		settleAll(u)
+		jumpClock(u.sounds, 1000*time.Hour)
+		for range 2 { // sıçrama yanıtlanana kadar unutulmaz
+			u.cleanSounds()
+			settleAll(u)
+		}
+		if len(*asked) != 0 || !u.sounds.has(a) || !u.sounds.has(b) {
+			t.Fatalf("pencere görünmeden soruldu veya silindi: %q", *asked)
+		}
+		shown = true
+		u.open()
+		settleAll(u)
+		if len(*asked) != 1 || !strings.Contains((*asked)[0], "2 ") || u.sounds.has(a) == yes || u.sounds.has(b) == yes {
+			t.Errorf("evet=%v: soru %q, sesler duruyor %v %v", yes, *asked, u.sounds.has(a), u.sounds.has(b))
+		}
+		// Yanıttan sonra yeniden sorulmaz; otomatik silme diğer seslerde sürer.
+		other := addSound(t, u.sounds, 100*time.Hour)
+		u.cleanSounds()
+		settleAll(u)
+		if len(*asked) != 1 || u.sounds.has(other) || u.sounds.has(a) == yes {
+			t.Errorf("evet=%v: yanıttan sonra: soru %q, yeni ses duruyor %v", yes, *asked, u.sounds.has(other))
+		}
+	}
+}
+
+func TestClockJumpAnswerAtExitIsIgnored(t *testing.T) {
+	u := soundUI(t, true)
+	u.autoClean = true
+	name := addSound(t, u.sounds, time.Hour)
+	u.canAsk = func() bool { return true }
+	u.confirm = func(string) bool { u.quitting = true; return true }
+	jumpClock(u.sounds, 1000*time.Hour)
+	u.cleanSounds()
+	settleAll(u)
+	if _, ok := u.sounds.clock(); ok || !u.sounds.has(name) {
+		t.Error("kapanışta verilen yanıt sayıldı")
+	}
+}
+
+// Saat, sınırın altında kayarsa veya gerçekten uzun süre geçerse (ör. uyku)
+// silme olağan sürer; geri sıçrama ve üretim sırasındaki sıçrama da yakalanır.
+func TestClockJumpDetection(t *testing.T) {
+	for name, c := range map[string]struct {
+		wall, passed time.Duration
+		ok           bool
+	}{
+		"uyku":           {1000 * time.Hour, 1000 * time.Hour, true},
+		"küçük düzeltme": {time.Hour + time.Minute, time.Hour, true},
+		"ileri":          {1000 * time.Hour, 10 * time.Minute, false},
+		"geri":           {-1000 * time.Hour, 10 * time.Minute, false},
+	} {
+		s := testSounds(t)
+		s.clock()
+		s.now = func() time.Time { return soundsNow.Add(c.wall) }
+		s.passed = func(from, to time.Time) time.Duration {
+			if from.Equal(to) {
+				return 0
+			}
+			return c.passed
+		}
+		s.hold("x")()
+		if _, ok := s.clock(); ok != c.ok {
+			t.Errorf("%s: %v", name, ok)
+		}
+	}
+	s := newSounds(t.TempDir()) // gerçek saat
+	if _, ok := s.clock(); !ok {
+		t.Error("gerçek saatte sıçrama görüldü")
+	}
+}
+
+func TestLeftoverPartialsAreDeleted(t *testing.T) {
+	s := testSounds(t)
+	partial := func(age time.Duration) string {
+		at := soundsNow.Add(-age)
+		name := soundName(at) + ".partial"
+		putFile(t, filepath.Join(s.dir(), name), at)
+		return name
+	}
+	old, exact, young, held := partial(100*time.Hour), partial(24*time.Hour), partial(23*time.Hour), partial(200*time.Hour)
+	fresh := partial(300 * time.Hour) // adı eski, hâlâ yazılıyor
+	if err := os.Chtimes(filepath.Join(s.dir(), fresh), soundsNow, soundsNow); err != nil {
+		t.Fatal(err)
+	}
+	const stamp = "echoink-20250101-101010.wav"
+	kept := []string{
+		young, held, fresh, "kayit.wav.partial", stamp + ".partial.partial", stamp + ".part", "echoink-20250101-101010.partial",
+		filepath.Join("alt", stamp+".partial"), filepath.Join("..", stamp+".partial"),
+	}
+	for _, name := range kept[3:] {
+		putFile(t, filepath.Join(s.dir(), name), soundsNow.Add(-1000*time.Hour))
+	}
+	const folder, linked = "echoink-20250103-101010.wav.partial", "echoink-20250104-101010.wav.partial"
+	putFile(t, filepath.Join(s.dir(), folder, "ic.txt"), soundsNow.Add(-1000*time.Hour))
+	junction(t, filepath.Join(s.dir(), linked), t.TempDir())
+	kept = append(kept, folder, linked)
+	defer s.hold(strings.TrimSuffix(held, ".partial"))()
+
+	if list, err := s.list(false); err != nil || len(list) != 0 {
+		t.Errorf("yarım dosya listede: %+v, %v", list, err)
+	}
+	for name, p := range map[string]soundPrefs{"soru yanıtlanmadı": {KeepHours: 72}, "kapalı": {Asked: true}} {
+		setKeep(t, s, p)
+		if r, err := s.clean(context.Background()); err != nil || len(r.removed) != 0 {
+			t.Errorf("%s: %+v, %v", name, r, err)
+		}
+	}
+	setKeep(t, s, soundPrefs{KeepHours: 72, Asked: true})
+	r, err := s.clean(context.Background())
+	if err != nil || len(r.removed) != 2 || s.has(old) || s.has(exact) || !slices.Equal(r.busy, []string{held}) || len(r.failed) != 0 {
+		t.Errorf("%+v, %v", r, err)
+	}
+	for _, name := range kept {
+		if !s.has(name) {
+			t.Errorf("silindi: %s", name)
+		}
+	}
+
+	last := partial(100 * time.Hour)
+	jumpClock(s, time.Hour)
+	if r, err := s.clean(context.Background()); err != nil || len(r.removed) != 0 || !s.has(last) {
+		t.Errorf("saat sıçramışken silindi: %+v, %v", r, err)
 	}
 }
 

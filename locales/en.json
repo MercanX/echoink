@@ -30,6 +30,8 @@
   "sounds.confirm_keep": "With auto-delete set to \"%s\", %d sounds will be permanently deleted right away. Continue?",
   "sounds.keep_saved": "Auto-delete saved: %s.",
   "sounds.ask": "There are %d sounds generated earlier. Echoink now deletes sounds automatically after a set period (currently: %s; you can change it on the Sounds tab).\n\nShould these older sounds be deleted automatically too?\n\nYes: Expired ones are permanently deleted now, the others when their period ends.\nNo: These sounds are never deleted automatically; only you can delete them.",
+  "sounds.ask_lost": "Warning: The auto-delete setting was damaged, so the list of sounds you had kept by answering \"No\" could not be recovered. If you choose Yes, those sounds may be deleted too.",
+  "sounds.ask_clock": "The computer's clock changed while Echoink was open. By the new time, %d sounds appear to have expired.\n\nDelete these sounds?\n\nYes: These sounds are permanently deleted now, and auto-delete continues with the new time.\nNo: None of the sounds currently in the list are deleted automatically; only you can delete them.",
   "sounds.clean_problem": "There was a problem while deleting old sounds automatically.",
   "keep.h0": "Off",
   "keep.h3": "3 hours",

@@ -91,10 +91,13 @@ Buralarda Yazdır sayfasındaki "Metni kopyala" düğmesi kullanılır.
 "Sesler" sayfası `output\desktop\` altındaki sesleri en yenisi üstte listeler; dinleme, durdurma, farklı kaydetme ve onaylı silme buradadır.
 
 - Yalnız bu klasörde doğrudan duran, `echoink-<zaman>.wav` kalıbına uyan normal dosyalar görülür ve silinir. Alt klasör, bağlantı ve başka adlı dosya atlanır; klasörün kendisi bağlantıysa hiçbir şey silinmez.
-- Çalan, üretilen veya kopyalanan ses silinmez. Kopya bu klasöre kaydedilemez; orada otomatik silinebilirdi.
-- "Otomatik silme" Kapalı, 3 saat, 12 saat, 1, 3 veya 7 gündür; ilk değer 3 gün. Süre dosya adındaki üretim zamanından sayılır. Silme açılışta ve uygulama açıkken 10 dakikada bir çalışır. Seçim "Süreyi kaydet" ile geçerli olur; hemen ses silinecekse önce adetle sorulur.
+- Aniden kapanmadan kalan `echoink-<zaman>.wav.partial` dosyaları listede görünmez. En az 1 günlük ve üretimde olmayanlar, otomatik silme açıksa aynı denetimlerle silinir.
+- Çalan, üretilen veya kopyalanan ses silinmez; farklı kaydederken koruma dosya penceresi açılmadan başlar. Kopya bu klasöre kaydedilemez; orada otomatik silinebilirdi.
+- "Otomatik silme" Kapalı, 3 saat, 12 saat, 1, 3 veya 7 gündür; ilk değer 3 gün. Süre dosya adındaki üretim zamanından sayılır. Silme açılışta ve uygulama açıkken 10 dakikada bir çalışır. Seçim "Süreyi kaydet" ile geçerli olur; hemen ses silinecekse önce adetle sorulur ve onayla yalnız sayılan sesler silinir.
 - Bu sürümden önce üretilmiş sesler için ilk açılışta bir kez sorulur. "Hayır" denirse veya soru kapatılırsa bu sesler otomatik silme dışında kalır. Uygulama tepside gizli başladıysa soru pencere açılana kadar bekler; yanıt kaydedilmeden hiçbir ses otomatik silinmez.
-- Ayar `config\sounds.json` dosyasındadır. Okunamaz veya bozuksa otomatik silme çalışmaz ve sayfada yazar; süre yeniden kaydedilince eski sesler tekrar sorulur. Ayrı dosya olmasının nedeni: diğer ayarlar bozulunca veya sıfırlanınca silme davranışı değişmesin.
+- Uygulama açıkken sistem saati gerçek geçen süreden 5 dakikadan fazla saparsa otomatik silme durur; süresi dolmuş görünen ses varsa pencere görünürken sorulur. "Evet" yalnız sorulan sesleri siler; "Hayır" o anki bütün sesleri otomatik silme dışında bırakır. İki yanıttan sonra da silme yeni saate göre sürer.
+- Bilinen sınır: uygulama kapalıyken yapılan saat değişikliği, uzun süre kapalı kalmaktan ayırt edilemez. Uygulama yanlış ileri bir saatle açılırsa sesler erken silinebilir.
+- Ayar `config\sounds.json`, son sağlam kopyası `sounds.json.bak` dosyasındadır. Asıl dosya okunamaz, bozuk veya kayıpsa otomatik silme çalışmaz ve sayfada yazar; süre yeniden kaydedilince "Hayır" ile ayrılan sesler kopyadan geri gelir. Kopya da okunamazsa eski sesler tekrar sorulur ve soru, önceden ayrılanların da silinebileceğini söyler. Ayrı dosya olmasının nedeni: diğer ayarlar bozulunca veya sıfırlanınca silme davranışı değişmesin.
 - Silinemeyen dosya diğerlerini durdurmaz, kullanıcıya bildirilir.
 - Gerçek veri klasörü ve ekranla NOT RUN; testler geçici klasör kullanır.
 
