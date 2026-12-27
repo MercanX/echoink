@@ -66,6 +66,7 @@ function Remove-Cache([string]$Dir) {
 
 if ($RemoveEngines) {
     $r = Read-Record $data
+    Merge-Pending $data $r
     # Butun kayit yollari silmeden once denetlenir.
     $ownedFiles = @($r.files | Where-Object { $_ } | ForEach-Object { @{ rel = $_; path = (Resolve-Owned $_) } })
     $ownedDirs = @($r.dirs | Where-Object { $_ } | ForEach-Object { Resolve-Owned $_ })
@@ -95,7 +96,7 @@ if ($RemoveEngines) {
         if (-not (Test-Path -LiteralPath $path)) { Remove-EmptyParents $path $data }
     }
     $saved = Join-Path $data 'config\installed-components.json'
-    if ((Test-Path -LiteralPath $saved) -and $PSCmdlet.ShouldProcess($saved, 'sil')) { Remove-Item -LiteralPath $saved -Force }
+    if ((Test-Path -LiteralPath $saved) -and $PSCmdlet.ShouldProcess($saved, 'silinenleri kayittan cikar')) { Update-Record $data $r }
     # Yedekler, yarim kalan kurulum klasorleri ve elle konanlar silinmez; adlari yazilir.
     if (-not $WhatIfPreference) {
         foreach ($root in 'engines\whisper', 'models\whisper', 'models\chatterbox', 'runtimes\chatterbox') {

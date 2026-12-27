@@ -7,5 +7,10 @@
     "url": "https://www.python.org/ftp/python/3.11.9/python-3.11.9-embed-amd64.zip",
     "sha256": "009d6bf7e3b2ddca3d784fa09f90fe54336d5b60f0e0f305c37f400bf83cfd3b"
   },
-  "uv_version": "0.11.8"
+  "uv_version": "0.11.8",
+  "uv_exe": {
+    "source": "https://github.com/astral-sh/uv/releases/download/0.11.8/uv-x86_64-pc-windows-msvc.zip",
+    "source_sha256": "c84629a56e0706b69a47ea35862208af827cb6fbfa1d0ca763c52c67594637e8",
+    "sha256": "c3f337907f233811954d96e0ecf2d46df094413250ebdcd10d40d9b5c48febd2"
+  }
 }

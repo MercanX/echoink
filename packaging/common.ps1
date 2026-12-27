@@ -99,7 +99,7 @@ function Test-Hash([string]$Path, [string]$Sha256) {
 # Dosyayi once .partial olarak alir, SHA-256 tutarsa yerine tasir. Source bir
 # https adresi veya yerel dosyadir. Dosyayi bu cagri yazdiysa $true doner.
 # -KeepExisting: hedefteki farkli dosya silinmez, .yedek-<zaman> adiyla saklanir.
-function Get-PinnedFile([string]$Source, [string]$Destination, [string]$Sha256, [switch]$KeepExisting) {
+function Get-PinnedFile([string]$Source, [string]$Destination, [string]$Sha256, [switch]$KeepExisting, [scriptblock]$BeforePlace) {
     if (Test-Hash $Destination $Sha256) { Write-Host "zaten kurulu: $Destination"; return $false }
     New-Item -ItemType Directory -Force (Split-Path -Parent $Destination) | Out-Null
     # Ad her cagrida benzersizdir: var olan bir dosyanin ustune yazilmaz, o silinmez.
@@ -113,6 +113,7 @@ function Get-PinnedFile([string]$Source, [string]$Destination, [string]$Sha256, 
             Copy-Item -LiteralPath $Source -Destination $partial -Force
         }
         if (-not (Test-Hash $partial $Sha256)) { throw "SHA-256 uyusmuyor, dosya kullanilmadi: $Source" }
+        if ($BeforePlace) { & $BeforePlace }
         if ($KeepExisting -and (Test-Path -LiteralPath $Destination)) {
             $backup = "$Destination.yedek-$(Get-Date -Format 'yyyyMMdd-HHmmssfff')"
             Move-Item -LiteralPath $Destination -Destination $backup
@@ -129,11 +130,22 @@ function Get-PinnedFile([string]$Source, [string]$Destination, [string]$Sha256, 
 # Diskteki farkli dosya yalniz ozeti kayittakiyle ayniysa (kurulumun koydugu,
 # degismemis dosya) yedeksiz ezilir; aksi halde yedeklenir. Yedek kayda girmez,
 # bu yuzden kaldirma onu silmez.
+# Dosya yerine konmadan hemen once kayda "pending" yazilir. Arada kesilen
+# kurulumun dosyasi boylece sonradan sahiplenilir; pending izi olmayan, zaten
+# dogru ozetli dosya (kullanicinin koydugu) kayda girmez ve silinmez.
 function Install-Pinned([string]$DataDir, [string]$Relative, [string]$Source, [string]$Sha256) {
     $destination = Resolve-Inside $DataDir $Relative
-    $recorded = (Read-Record $DataDir).hashes[$Relative]
-    $unchanged = $recorded -and (Test-Hash $destination $recorded)
-    if (Get-PinnedFile $Source $destination $Sha256 -KeepExisting:(-not $unchanged)) { Add-Record $DataDir 'files' $Relative $Sha256 }
+    $record = Read-Record $DataDir
+    $pending = $record.pending[$Relative]
+    $interrupted = $pending -and (Test-Hash $destination $pending)
+    if ($pending -and -not $interrupted) {
+        $record.pending.Remove($Relative)
+        Save-Record $DataDir $record
+    }
+    $recorded = $record.hashes[$Relative]
+    $unchanged = $interrupted -or ($recorded -and (Test-Hash $destination $recorded))
+    $placed = Get-PinnedFile $Source $destination $Sha256 -KeepExisting:(-not $unchanged) -BeforePlace { Set-Pending $DataDir $Relative $Sha256 }
+    if ($placed -or ($interrupted -and $pending -eq $Sha256)) { Add-Record $DataDir 'files' $Relative $Sha256 }
 }
 
 # Calistirici klasorlerinin isaret dosyasinda (echoink-pin.txt) beklenen icerik.
@@ -216,25 +228,178 @@ function Remove-RuntimeFiles([string]$Dir, $State) {
 # Kurulumun koydugu dosya ve klasorlerin kaydi. Kaldirma yalniz bunlari siler.
 function Read-Record([string]$DataDir) {
     $path = Join-Path $DataDir 'config\installed-components.json'
-    $r = @{ files = @(); dirs = @(); hashes = @{} }
+    $r = @{ files = @(); dirs = @(); hashes = @{}; pending = @{} }
     if (Test-Path -LiteralPath $path) {
-        $j = Get-Content -LiteralPath $path -Raw -Encoding UTF8 | ConvertFrom-Json
-        $r.files = @($j.files); $r.dirs = @($j.dirs)
-        if ($j.PSObject.Properties['hashes']) {
-            foreach ($p in $j.hashes.PSObject.Properties) { $r.hashes[$p.Name] = $p.Value }
+        $j = $null
+        try { $j = Get-Content -LiteralPath $path -Raw -Encoding UTF8 | ConvertFrom-Json } catch { }
+        if ($null -eq $j -or -not $j.PSObject.Properties['files'] -or -not $j.PSObject.Properties['dirs']) {
+            throw ("kurulum kaydi bozuk, hicbir dosya silinmedi: $path`n" +
+                "Onarim: bu dosyayi '$path.bozuk' adiyla yeniden adlandirip install-whisper.ps1 / install-chatterbox.ps1 betigini yeniden calistirin. " +
+                "Diskte zaten duran motor ve model dosyalari kayda donmez (kaldirma onlari silmez); donmesini isterseniz once onlari silin, betik yeniden indirir. " +
+                "Yalniz programi kaldirmak icin uninstall.ps1'i -RemoveEngines olmadan calistirin.")
+        }
+        $r.files = @($j.files | Where-Object { $_ }); $r.dirs = @($j.dirs | Where-Object { $_ })
+        foreach ($map in 'hashes', 'pending') {
+            if ($j.PSObject.Properties[$map] -and $j.$map) {
+                foreach ($p in $j.$map.PSObject.Properties) { $r[$map][$p.Name] = $p.Value }
+            }
         }
     }
     return $r
+}
+
+function Save-Record([string]$DataDir, $Record) {
+    New-Item -ItemType Directory -Force (Join-Path $DataDir 'config') | Out-Null
+    $path = Join-Path $DataDir 'config\installed-components.json'
+    ConvertTo-Json $Record -Depth 3 | Set-Content -LiteralPath "$path.tmp" -Encoding UTF8
+    Move-Item -LiteralPath "$path.tmp" -Destination $path -Force
 }
 
 function Add-Record([string]$DataDir, [string]$Kind, [string]$Relative, [string]$Sha256) {
     $r = Read-Record $DataDir
     if ($r[$Kind] -notcontains $Relative) { $r[$Kind] = @($r[$Kind]) + $Relative }
     if ($Sha256) { $r.hashes[$Relative] = $Sha256 }
-    New-Item -ItemType Directory -Force (Join-Path $DataDir 'config') | Out-Null
-    $path = Join-Path $DataDir 'config\installed-components.json'
-    ConvertTo-Json $r -Depth 3 | Set-Content -LiteralPath "$path.tmp" -Encoding UTF8
-    Move-Item -LiteralPath "$path.tmp" -Destination $path -Force
+    if ($Kind -eq 'files') { $r.pending.Remove($Relative) }
+    Save-Record $DataDir $r
+}
+
+function Set-Pending([string]$DataDir, [string]$Relative, [string]$Sha256) {
+    $r = Read-Record $DataDir
+    $r.pending[$Relative] = $Sha256
+    Save-Record $DataDir $r
+}
+
+# Kesilen kurulumdan kalan "pending" dosya, ozeti tutuyorsa kurulumundur.
+function Merge-Pending([string]$DataDir, $Record) {
+    foreach ($rel in @($Record.pending.Keys)) {
+        if (-not (Test-Hash (Resolve-Inside $DataDir $rel) $Record.pending[$rel])) { continue }
+        if ($Record.files -notcontains $rel) { $Record.files = @($Record.files) + $rel }
+        $Record.hashes[$rel] = $Record.pending[$rel]
+    }
+}
+
+# Kaldirmadan sonra kayit: diskte kalan dosya ve klasorlerin girdileri tutulur,
+# hicbiri kalmadiysa kayit silinir. Silinen girdi tutulmaz: ayni yere sonradan
+# kullanicinin koydugu dosya kurulumunki sayilmasin.
+function Update-Record([string]$DataDir, $Record) {
+    $files = @($Record.files | Where-Object { Test-Path -LiteralPath (Join-Path $DataDir $_) -PathType Leaf })
+    $dirs = @($Record.dirs | Where-Object { Test-Path -LiteralPath (Join-Path $DataDir $_) })
+    if ($files.Count + $dirs.Count -eq 0) {
+        Remove-Item -LiteralPath (Join-Path $DataDir 'config\installed-components.json') -Force
+        return
+    }
+    $hashes = @{}
+    foreach ($rel in $files) { if ($Record.hashes[$rel]) { $hashes[$rel] = $Record.hashes[$rel] } }
+    Save-Record $DataDir @{ files = $files; dirs = $dirs; hashes = $hashes; pending = @{} }
+    Write-Host "birakilan dosyalar icin kurulum kaydi tutuldu: $(Join-Path $DataDir 'config\installed-components.json')"
+}
+
+# Baglantilar (junction/symlink) ve kisa adlar cozulmus gercek yol. Olmayan son
+# parcalar, var olan en yakin ust klasorun gercek yoluna eklenir.
+function Get-RealPath([string]$Path) {
+    if (-not ('EchoinkNative' -as [type])) {
+        Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+using Microsoft.Win32.SafeHandles;
+public static class EchoinkNative {
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    public static extern SafeFileHandle CreateFileW(string name, uint access, uint share, IntPtr security, uint disposition, uint flags, IntPtr template);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    public static extern uint GetFinalPathNameByHandleW(SafeFileHandle handle, StringBuilder path, uint length, uint flags);
+}
+'@
+    }
+    $current = (Get-FullPath $Path).TrimEnd('\')
+    $rest = ''
+    while (-not ([IO.Directory]::Exists("$current\") -or [IO.File]::Exists($current))) {
+        $parent = [IO.Path]::GetDirectoryName($current)
+        if (-not $parent) { return "$current$rest" }
+        $rest = '\' + [IO.Path]::GetFileName($current) + $rest
+        $current = $parent.TrimEnd('\')
+    }
+    $open = $current
+    if ($open.EndsWith(':')) { $open = "$open\" }
+    # access 0, paylasim hepsi, OPEN_EXISTING, klasor acabilmek icin BACKUP_SEMANTICS
+    $handle = [EchoinkNative]::CreateFileW($open, 0, 7, [IntPtr]::Zero, 3, 0x02000000, [IntPtr]::Zero)
+    try {
+        if ($handle.IsInvalid) { throw "yolun gercek hedefi okunamadi: $current" }
+        $buffer = New-Object Text.StringBuilder 32768
+        $length = [EchoinkNative]::GetFinalPathNameByHandleW($handle, $buffer, $buffer.Capacity, 0)
+        if ($length -eq 0 -or $length -ge $buffer.Capacity) { throw "yolun gercek hedefi okunamadi: $current" }
+    } finally { $handle.Dispose() }
+    $real = $buffer.ToString() -replace '^\\\\\?\\UNC\\', '\\' -replace '^\\\\\?\\', ''
+    return $real.TrimEnd('\') + $rest
+}
+
+# Iki klasor ayni mi veya biri digerinin icinde mi (gercek hedeflere gore)?
+function Test-Nested([string]$First, [string]$Second) {
+    $a = (Get-RealPath $First).TrimEnd('\') + '\'
+    $b = (Get-RealPath $Second).TrimEnd('\') + '\'
+    return $a.StartsWith($b, [StringComparison]::OrdinalIgnoreCase) -or $b.StartsWith($a, [StringComparison]::OrdinalIgnoreCase)
+}
+
+# Guncellemede eski program klasorundeki kurulumun koymadigi veya degistirilmis
+# dosyalari ve bos klasorleri yeni klasore kopyalar. Gorulen her dosyanin boyut
+# ve zamanini dondurur; Remove-Previous sonradan degiseni bununla ayirir.
+function Copy-UserItems([string]$Target, [string]$Staging, [string[]]$Old, [string[]]$New, [hashtable]$OldHashes) {
+    $seen = @{}
+    foreach ($item in Get-Tree $Target) {
+        $rel = $item.FullName.Substring($Target.Length + 1)
+        if ($item.PSIsContainer) {
+            $dest = Resolve-Inside $Staging $rel
+            if (@(Get-ChildItem -LiteralPath $item.FullName -Force).Count -eq 0 -and -not (Test-Path -LiteralPath $dest)) {
+                New-Item -ItemType Directory -Force $dest | Out-Null
+            }
+            continue
+        }
+        $seen[$rel] = "$($item.Length)|$($item.LastWriteTimeUtc.Ticks)"
+        if ($rel -eq 'install-manifest.json') { continue }
+        if ($Old -contains $rel -and ($rel -eq 'package.json' -or
+            ($OldHashes[$rel] -and (Test-Hash $item.FullName $OldHashes[$rel])))) { continue }
+        if ($New -contains $rel) { $rel = "$rel.kullanici-yedek-$(Get-Date -Format 'yyyyMMdd-HHmmss')" }
+        $dest = Resolve-Inside $Staging $rel
+        New-Item -ItemType Directory -Force (Split-Path -Parent $dest) | Out-Null
+        Copy-Item -LiteralPath $item.FullName -Destination $dest
+        Write-Host "kurulumun koymadigi veya degistirilmis dosya korundu: $rel"
+    }
+    return $seen
+}
+
+# Eski program klasorunu toptan silmez: yalniz gorulen ve degismemis dosyalar
+# silinir, kopyalamadan sonra eklenen veya degisen dosya yeni klasore tasinir.
+# Bu sirada beliren bir dosya kalirsa klasor de kalir.
+function Remove-Previous([string]$Previous, [string]$Target, [hashtable]$Seen) {
+    $manifest = "$Previous\install-manifest.json"
+    foreach ($item in @(Get-Tree $Previous)) {
+        $rel = $item.FullName.Substring($Previous.Length + 1)
+        if ($item.PSIsContainer) {
+            $dest = Resolve-Inside $Target $rel
+            if (@(Get-ChildItem -LiteralPath $item.FullName -Force).Count -eq 0 -and -not (Test-Path -LiteralPath $dest)) {
+                New-Item -ItemType Directory -Force $dest | Out-Null
+            }
+            continue
+        }
+        if ($item.FullName -eq $manifest) { continue }
+        $item.Refresh()
+        if (-not $item.Exists) { continue }
+        if ($Seen[$rel] -eq "$($item.Length)|$($item.LastWriteTimeUtc.Ticks)") {
+            Remove-Item -LiteralPath $item.FullName -Force
+            continue
+        }
+        $dest = Resolve-Inside $Target $rel
+        if (Test-Path -LiteralPath $dest) { $dest = "$dest.kullanici-yedek-$(Get-Date -Format 'yyyyMMdd-HHmmssfff')" }
+        New-Item -ItemType Directory -Force (Split-Path -Parent $dest) | Out-Null
+        Move-Item -LiteralPath $item.FullName -Destination $dest
+        Write-Host "guncelleme sirasinda eklenen veya degisen dosya korundu: $dest"
+    }
+    # Manifest en son silinir: klasor kalirsa sonraki calistirma onu bildirebilsin.
+    $left = @(Get-Tree $Previous | Where-Object { -not $_.PSIsContainer -and $_.FullName -ne $manifest })
+    if ($left.Count -gt 0) { throw "klasorde yeni dosya var: $($left[0].FullName)" }
+    if (Test-Path -LiteralPath $manifest) { Remove-Item -LiteralPath $manifest -Force }
+    $folders = @(Get-Tree $Previous | ForEach-Object { $_.FullName } | Sort-Object Length -Descending) + $Previous
+    foreach ($folder in $folders) { [IO.Directory]::Delete($folder) }
 }
 
 # Verilen kokler altindan calisan surec varken dosyalar degistirilmez.
@@ -242,7 +407,13 @@ function Assert-NotRunning([string[]]$Roots) {
     foreach ($proc in Get-Process) {
         $exe = $null
         try { $exe = $proc.Path } catch { }
-        if (-not $exe) { continue }
+        if (-not $exe) {
+            # Yolu okunamayan (baska kullanici veya yonetici) surec "kapali" sayilmaz.
+            if ($proc.ProcessName -like 'echoink*') {
+                throw "once Echoink'i kapatin; yolu okunamayan surec: $($proc.ProcessName) (PID $($proc.Id))"
+            }
+            continue
+        }
         foreach ($root in $Roots) {
             if ($exe.StartsWith($root.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) {
                 throw "once Echoink'i kapatin; calisan surec: $exe (PID $($proc.Id))"

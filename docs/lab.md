@@ -95,6 +95,31 @@ TR, 63 karakter, `--runs 2`, tek koşu; aynı anda Go testleri de çalışıyord
 - Model yükleme 91,8 sn; ilk çağrı yüklemeyle 99,7 sn (3,76 sn ses); ikinci çağrı 4,54 sn (4,20 sn ses, RTF 1,08). Tepe VRAM 3221,7 MB.
 - Ayrı koşuda (`TestRealCUDA`): yükleme 76,4 sn; üretim ortasında iptal worker'ı kapatmadı, aynı süreç sonraki sesi üretti, kapanışta süreç bitti.
 
+### Yükleme hazırlığı, aşama aşama (2026-12-27)
+
+Model ağırlığı yüklenmeden ölçüldü: torch ve chatterbox içe aktarımı ile gerçek model dosyalarının (3,2 GB) SHA-256 doğrulaması. Her satır yeni süreç; disk önbelleği temizlenmedi. Echoink açıktı ve modeli ekran kartında yüklüydü (5845/6144 MiB); boş RAM 0,8–3,6 GB arasında değişti. torch 2.6.0+cu124, Ryzen 5 3500, 16 GB RAM.
+
+Art arda üç koşu, mevcut kod (sn):
+
+| Koşu | torch | Doğrulama | chatterbox | Toplam |
+|---|---:|---:|---:|---:|
+| 1 (ilk) | 7,83 | 9,95 | 35,12 | 52,90 |
+| 2 | 2,77 | 9,77 | 9,75 | 22,29 |
+| 3 | 2,66 | 9,76 | 9,63 | 22,06 |
+
+İki iyileştirme denemesi, mevcut sırayla dönüşümlü 5 tur; ortanca (en az–en çok), sn:
+
+| Yöntem | İçe aktarma | Doğrulama | Toplam |
+|---|---:|---:|---:|
+| Mevcut (sırayla) | 11,26 (10,90–11,40) | 9,66 (9,46–17,36) | 20,81 (20,45–28,65) |
+| Dosyalar paralel | 12,38 (11,39–14,67) | 9,06 (8,45–9,14) | 21,46 (19,88–23,80) |
+| Paralel + içe aktarmayla aynı anda | 21,87 (19,72–29,93) | 9,38 (9,16–11,47) | 21,87 (19,72–29,93) |
+
+- İyileşme görülmediği için kod değiştirilmedi. Eşzamanlı yöntemde içe aktarma yavaşladı; iki işin aynı diski beklemesi tahmindir.
+- Özet hesabı tek başına darboğaz değil: bellekteki 1 GiB 0,57 sn sürdü. Süre dosya okumasında.
+- Derlenmiş Python dosyaları (`.pyc`) yokken içe aktarma 50,92 sn (1 koşu), varken 9,37–9,60 sn (2 koşu). Bu makinede dosyalar mevcut. Worker `-B` ile açıldığı için eksik olanı kendisi yazmaz; onları kurulumun içe aktarma denetimi üretir.
+- Ağırlıkların yüklenmesi (`from_local`), CUDA yüklemesi ve ses üretimi: NOT RUN (ekran kartı dolu, boş RAM yetersiz).
+
 ### CPU, tek iş parçacığı (worker varsayılanı)
 
 | Metin | Ses sn | Üretim sn | RTF | Tekrar |

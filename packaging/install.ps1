@@ -16,8 +16,7 @@ $data = Get-DataDir
 $target = (Get-FullPath $InstallDir).TrimEnd('\')
 Write-Paths $data $target
 if (Test-DriveRoot $target) { throw "surucu kokune kurulmaz: $target" }
-if ("$target\".StartsWith("$data\", [StringComparison]::OrdinalIgnoreCase) -or
-    "$data\".StartsWith("$target\", [StringComparison]::OrdinalIgnoreCase)) {
+if (Test-Nested $target $data) {
     throw "program klasoru veri klasoruyle ic ice olamaz: $target"
 }
 # Yeni surum yan klasorde hazirlanir, eski surum yer degistirirken saklanir.
@@ -85,20 +84,8 @@ try {
     }
     # Kurulumun koymadigi veya sonradan degistirilmis dosyalar yeni klasore
     # kopyalanir; ad cakisirsa yedek adiyla.
-    if (Test-Path -LiteralPath $target) {
-        foreach ($item in Get-Tree $target) {
-            if ($item.PSIsContainer) { continue }
-            $rel = $item.FullName.Substring($target.Length + 1)
-            if ($rel -eq 'install-manifest.json') { continue }
-            if ($old -contains $rel -and ($rel -eq 'package.json' -or
-                ($oldHashes[$rel] -and (Test-Hash $item.FullName $oldHashes[$rel])))) { continue }
-            if ($new -contains $rel) { $rel = "$rel.kullanici-yedek-$(Get-Date -Format 'yyyyMMdd-HHmmss')" }
-            $dest = Resolve-Inside $staging $rel
-            New-Item -ItemType Directory -Force (Split-Path -Parent $dest) | Out-Null
-            Copy-Item -LiteralPath $item.FullName -Destination $dest
-            Write-Host "kurulumun koymadigi veya degistirilmis dosya korundu: $rel"
-        }
-    }
+    $seen = @{}
+    if (Test-Path -LiteralPath $target) { $seen = Copy-UserItems $target $staging $old $new $oldHashes }
 
     Assert-NotRunning $running
     $hadOld = Test-Path -LiteralPath $target
@@ -119,7 +106,7 @@ try {
     }
 }
 if ($hadOld) {
-    try { Remove-Item -LiteralPath $previous -Recurse -Force } catch { Write-Warning "eski surum klasoru silinemedi: $previous" }
+    try { Remove-Previous $previous $target $seen } catch { Write-Warning "eski surum klasoru silinemedi: $previous. $_" }
 }
 
 if (-not $NoShortcut) {

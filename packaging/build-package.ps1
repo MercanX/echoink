@@ -25,6 +25,10 @@ if ((Test-Path -LiteralPath $pkg) -or (Test-Path -LiteralPath $zip)) {
 
 $pins = Get-Content -LiteralPath "$PSScriptRoot\pins.json" -Raw -Encoding UTF8 | ConvertFrom-Json
 if (-not $Uv) { $Uv = (Get-Command uv.exe).Source } else { $Uv = Get-FullPath $Uv }
+# Ozet, dosya calistirilmadan once denetlenir.
+if (-not (Test-Hash $Uv $pins.uv_exe.sha256)) {
+    throw "uv.exe sabit SHA-256 ile uyusmuyor: $Uv. Resmi paketten cikarilan uv.exe'yi -Uv ile verin: $($pins.uv_exe.source)"
+}
 $uvVersion = & $Uv --version
 if ("$uvVersion" -notmatch "^uv $([regex]::Escape($pins.uv_version))\b") { throw "uv $($pins.uv_version) gerekli, bulunan: $uvVersion" }
 
@@ -75,6 +79,7 @@ try {
     Copy-Item -LiteralPath "$repo\internal\stt\manifest.json" -Destination "$pkg\whisper-manifest.json"
     Copy-Item -LiteralPath "$repo\docs\licenses.md" -Destination "$pkg\licenses.md"
     Copy-Item -LiteralPath $Uv -Destination "$pkg\tools\uv.exe"
+    if (-not (Test-Hash "$pkg\tools\uv.exe" $pins.uv_exe.sha256)) { throw "pakete kopyalanan uv.exe sabit SHA-256 ile uyusmuyor" }
 
     $files = @(Get-ChildItem -LiteralPath $pkg -Recurse -File | Sort-Object FullName | ForEach-Object {
         @{ path = $_.FullName.Substring($pkg.Length + 1); size = $_.Length; sha256 = (Get-FileHash -LiteralPath $_.FullName).Hash.ToLower() }

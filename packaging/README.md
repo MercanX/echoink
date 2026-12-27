@@ -2,7 +2,11 @@
 
 **Geçici seçim.** ZIP'lenmiş paket klasörü ve Windows PowerShell 5.1 betikleri. Gerekçe: ek paketleme aracı ve yeni bağımlılık gerektirmez, yönetici hakkı istemez, kurulum kaydıyla geri alınabilir, motor ve modeller ayrı indirilebilir. Inno Setup, WiX veya MSIX gibi bir kurucu seçilmedi; imzalama, "Uygulamalar" listesinde kayıt ve grafik sihirbaz yoktur.
 
-**Durum: betiklerin hiçbiri çalıştırılmadı (NOT RUN), sözdizimi denetimi dahil.** İlk çalıştırma için aşağıdaki [deneme planını](#deneme-planı) izleyin.
+**Durum: betiklerin hiçbiri uçtan uca çalıştırılmadı (NOT RUN).** İlk çalıştırma için aşağıdaki [deneme planını](#deneme-planı) izleyin. Sözdizimi ve `common.ps1` işlevleri şu komutla denenir (gerçek kurulum yapmaz, `%TEMP%` altında çalışır):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File packaging\tests\test-common.ps1
+```
 
 **Lisans satırları kapanana kadar paket ve kit yalnız kendi bilgisayarınızda kullanım içindir**; başkasına vermeyin ([lisans envanteri](../docs/licenses.md)).
 
@@ -27,7 +31,8 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1 -Whisper -Chatterbox
 
 Yeni paketi ayrı klasöre açıp `update.ps1` çalıştırın. Echoink kapalı olmalıdır. Kullanıcı verisine dokunulmaz.
 
-- Program yan klasörde (`Echoink.yeni-<kod>`) hazırlanıp doğrulanır, sonra klasör adları değiştirilir; eski sürüm bu sırada `Echoink.eski-<kod>` adını alır. Değiştirme başarısız olursa eski sürüm yerinde kalır. Program klasörüne sizin koyduğunuz dosyalar korunur; elle değiştirdiğiniz program dosyası yeni sürümde aynı ad varsa `<ad>.kullanici-yedek-<zaman>` olarak saklanır.
+- Program yan klasörde (`Echoink.yeni-<kod>`) hazırlanıp doğrulanır, sonra klasör adları değiştirilir; eski sürüm bu sırada `Echoink.eski-<kod>` adını alır. Değiştirme başarısız olursa eski sürüm yerinde kalır. Program klasörüne sizin koyduğunuz dosyalar korunur; elle değiştirdiğiniz program dosyası yeni sürümde aynı ad varsa `<ad>.kullanici-yedek-<zaman>` olarak saklanır. Boş klasörleriniz ve güncelleme sürerken eklenen veya değişen dosyalar da yeni klasöre taşınır.
+- Program ve veri klasörü iç içe olamaz; junction ve kısa adlar gerçek yola çevrilerek denetlenir. Yolu okunamayan `echoink*` süreci varsa (ör. yönetici olarak açılmış) betik durur.
 - Betik yalnız o çalıştırmada oluşturduğu geçici klasörleri siler; elle aldığınız `Echoink.eski` gibi kopyalara dokunmaz. Silinemeyen veya yarıda kalan bir `Echoink.eski-<kod>` sonraki çalıştırmada uyarıyla bildirilir, elle silinir.
 - `-Chatterbox` ile: paket sürümleri değiştiyse yenisi eskisinin yanına kurulur, yüklenebildiği denenir, sonra yer değiştirilir. Bu sırada yaklaşık 5 GB ek disk gerekir. Sürümler aynıysa yeniden kurulmaz.
 - Başarılı güncellemeden sonra geri dönüş otomatik değildir: önceki paketin `install.ps1` dosyasını çalıştırın.
@@ -50,10 +55,20 @@ powershell -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\Programs\Echoink\uni
 - İndirme önbelleği `runtimes\chatterbox\uv-cache` içeriğine bakılmadan silinir; oraya dosya koymayın.
 - Güncelleme eski çalıştırıcıyı aynı ölçütle temizler: sizin eklediğiniz veya değiştirdiğiniz dosya `<ad>.eski-<kod>` klasöründe kalır.
 - Kaldırmada dosyası bırakılan `python` veya `site-packages` sonraki kurulumda elle kurulmuş sayılır (`-ReplaceManual` ister).
+- Bırakılan dosya kalırsa `config\installed-components.json` silinmez; sonraki kaldırma aynı uyarıları yeniden verir.
+
+## Bozuk kurulum kaydı
+
+`kurulum kaydi bozuk` hatasında hiçbir dosya silinmemiştir.
+
+1. Hatadaki `installed-components.json` dosyasının adına `.bozuk` ekleyin.
+2. `install-whisper.ps1` veya `install-chatterbox.ps1` betiğini yeniden çalıştırın.
+
+Diskte zaten duran motor ve model dosyaları kayda geri girmez, bu yüzden kaldırma onları silmez. Silinmelerini istiyorsanız 2. adımdan önce elle silin. Yalnız programı kaldırmak için `uninstall.ps1` betiğini `-RemoveEngines` olmadan çalıştırın.
 
 ## Paket oluşturma
 
-Gerekenler: Go ve uv (sürüm `pins.json`; `uv.exe` pakete konur).
+Gerekenler: Go ve uv (sürüm `pins.json`; `uv.exe` pakete konur). `uv.exe` özeti `pins.json` içindeki `uv_exe.sha256` ile aynı olmalıdır; kaynağı resmî sürüm ZIP'i (`uv_exe.source`). Kurulu uv tutmazsa ZIP'ten çıkarılanı `-Uv <yol>` ile verin.
 
 ```powershell
 .\packaging\build-package.ps1 -OutDir C:\paket -Version 0.1.0
@@ -238,7 +253,7 @@ $env:ECHOINK_HOME = 'C:\et\veri'
 powershell -ExecutionPolicy Bypass -File C:\et\paket\echoink-0.0.2-win-x64\uninstall.ps1 -InstallDir C:\et\prog -RemoveEngines
 ```
 
-Beklenen: hata yok, `motor/model kurulum kaydi yok`; `yerinde duruyor:` satırları yine görünür.
+Beklenen: hata yok; bırakılan dosyaların kaydı tutulduğu için `ggml-base.bin` ve `benim-dosyam.txt` uyarıları, `birakilan dosyalar icin kurulum kaydi tutuldu` ve `yerinde duruyor:` satırları yine görünür.
 
 **8. Boşluklu ve Türkçe karakterli yol.** Metni bu dosyadan kopyalayın.
 
