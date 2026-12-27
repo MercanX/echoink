@@ -47,7 +47,7 @@ const (
 // STTRequest yazıya çevrilecek sestir. Boş alanlar ayarlardan alınır.
 type STTRequest struct {
 	Audio    audio.Clip // audio.ReadWAV veya audio.Record sonucu
-	Language string     // "tr", "fr", "en" veya "auto"
+	Language string     // "tr", "fr", "en", "de" veya "auto"
 	Model    string
 	Threads  int           // 0 ise ayar; ayar da 0 ise en çok 4
 	Timeout  time.Duration // 0 ise 10 dakika
@@ -85,7 +85,7 @@ type Progress struct {
 // TTSRequest seslendirilecek metindir. Boş alanlar ayarlardan alınır.
 type TTSRequest struct {
 	Text     string
-	Language string // "tr", "fr" veya "en"; boşsa ayar, ayar "auto" ise profilin dili
+	Language string // "tr", "fr", "en" veya "de"; boşsa ayar, ayar "auto" ise profilin dili
 	Voice    string // profil adı; boşsa ayar, BuiltinVoice ise motorun kendi sesi
 	Device   string // "cuda" veya "cpu"; boşsa ayar
 	Output   string // .wav dosyası; varsa başarıda üzerine yazılır

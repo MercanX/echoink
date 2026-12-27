@@ -44,7 +44,7 @@ func TestLoadPartialAndBOM(t *testing.T) {
 }
 
 func TestBrokenFileIsKeptUntilReset(t *testing.T) {
-	for _, data := range []string{"{bozuk", `{"language":"de"}`, `{"stt_model":""}`, `{"voice":5}`, `{"stt_threads":-1}`} {
+	for _, data := range []string{"{bozuk", `{"language":"es"}`, `{"stt_model":""}`, `{"voice":5}`, `{"stt_threads":-1}`} {
 		s := store(t, data)
 		if _, err := s.Load(); core.KindOf(err) != core.KindInput || !strings.Contains(err.Error(), "settings reset") {
 			t.Errorf("%s: Load %v", data, err)
@@ -77,7 +77,7 @@ func TestFailedUpdateWritesNothing(t *testing.T) {
 	if _, err := s.Update(func(*Settings) error { return want }); !errors.Is(err, want) {
 		t.Errorf("err = %v", err)
 	}
-	if _, err := s.Update(func(v *Settings) error { v.Language = "de"; return nil }); core.KindOf(err) != core.KindUsage {
+	if _, err := s.Update(func(v *Settings) error { v.Language = "es"; return nil }); core.KindOf(err) != core.KindUsage {
 		t.Errorf("geçersiz ayar: %v", err)
 	}
 	if _, err := os.Stat(s.Dir); !os.IsNotExist(err) {

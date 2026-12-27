@@ -111,6 +111,12 @@ Biçim: tarih, karar, gerekçe, onaylayan. Yeni kararlar sona eklenir.
 - Yeni bağımlılık: yok (Win32 ve standart kütüphane).
 - Onaylayan: proje sahibi (iletme, named pipe, ağ portu olmaması; 2026-12-26). Teknik seçimler: geliştirici.
 
+## 2026-12-27 — STT ve TTS'e Almanca
+- Karar: Konuşma-yazı ve yazı-ses dillerine Almanca (`de`) eklenir. Arayüz dili (TR/EN) değişmez; çeviri özelliği, motor ve model değişmez.
+- Gerekçe: Kullanıcı istedi.
+- Yeni bağımlılık: yok.
+- Onaylayan: kullanıcı (G-24)
+
 ## Açık kararlar
 
 | Konu | Ne zaman |

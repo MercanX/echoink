@@ -21,7 +21,7 @@ from chunking import split_text  # noqa: E402
 from errors import WorkerError  # noqa: E402
 
 PROTOCOL = 1
-LANGUAGES = ("tr", "fr", "en")
+LANGUAGES = ("tr", "fr", "en", "de")
 MAX_TEXT_CHARS = 20_000
 
 
@@ -136,7 +136,7 @@ class Server:
         if len(text) > MAX_TEXT_CHARS:
             raise WorkerError("input", f"metin {MAX_TEXT_CHARS} karakterden uzun")
         if language not in LANGUAGES:
-            raise WorkerError("usage", "language 'tr', 'fr' veya 'en' olmalı")
+            raise WorkerError("usage", "language 'tr', 'fr', 'en' veya 'de' olmalı")
         if seed is not None and not isinstance(seed, int):
             raise WorkerError("usage", "seed tam sayı olmalı")
         if not isinstance(output, str) or not os.path.isabs(output) or not output.lower().endswith(".wav"):
@@ -149,7 +149,7 @@ class Server:
         if not self.engine.health()["loaded"]:
             raise WorkerError("not_ready", "model yüklü değil; önce load gönderin")
 
-        chunks = split_text(text)
+        chunks = split_text(text, language=language)
         partial = output + ".partial"
 
         def progress(chunk, total):

@@ -14,7 +14,7 @@ import (
 )
 
 // Languages kabul edilen dil seçenekleridir; "auto" dili motora buldurur.
-var Languages = []string{"tr", "fr", "en", "auto"}
+var Languages = []string{"tr", "fr", "en", "de", "auto"}
 
 // Health motorun kullanılabilirliğidir.
 type Health struct {

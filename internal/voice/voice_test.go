@@ -90,6 +90,18 @@ func TestBrokenAndUnconsentedProfilesAreUnusable(t *testing.T) {
 	}
 }
 
+func TestGermanProfile(t *testing.T) {
+	s := Store{Dir: filepath.Join(t.TempDir(), "sesler")}
+	r := request(t, "Jürgen", 6)
+	r.Language = "de"
+	if _, err := s.Add(r); err != nil {
+		t.Fatal(err)
+	}
+	if p, err := s.Get("Jürgen"); err != nil || p.Language != "de" {
+		t.Errorf("profil = %+v, %v", p, err)
+	}
+}
+
 func TestNameConflicts(t *testing.T) {
 	s := Store{Dir: filepath.Join(t.TempDir(), "sesler")}
 	for _, name := range []string{"Birinci", "Öykü"} {

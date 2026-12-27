@@ -75,7 +75,7 @@ class ChatterboxEngine:
         self._verify_files()
         verified = time.perf_counter()
 
-        # Çince bölütleyici ilk kullanımda ağdan model indirir; Echoink TR/FR/EN kullanır.
+        # Çince bölütleyici ilk kullanımda ağdan model indirir; Echoink TR/FR/EN/DE kullanır.
         sys.modules["spacy_pkuseg"] = None
         from chatterbox.mtl_tts import ChatterboxMultilingualTTS
 

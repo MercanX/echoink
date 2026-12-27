@@ -24,7 +24,7 @@ const (
 )
 
 var (
-	Languages = []string{"tr", "fr", "en"}
+	Languages = []string{"tr", "fr", "en", "de"}
 	Devices   = []string{DeviceCUDA, DeviceCPU}
 )
 
@@ -41,7 +41,7 @@ const MaxSeed = 1<<32 - 1
 // Request tek bir ses üretimidir.
 type Request struct {
 	Text     string
-	Language string // "tr", "fr" veya "en"
+	Language string // "tr", "fr", "en" veya "de"
 	Device   string // "cuda" veya "cpu"
 	VoiceRef string // referans ses dosyasının tam yolu; boşsa motorun kendi sesi
 	Output   string // yazılacak WAV dosyasının tam yolu; klasörü var olmalı

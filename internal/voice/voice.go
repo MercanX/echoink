@@ -78,7 +78,7 @@ type Profile struct {
 // AddRequest eklenecek profildir.
 type AddRequest struct {
 	Name     string
-	Language string // "tr", "fr" veya "en"
+	Language string // "tr", "fr", "en" veya "de"
 	Sample   string // kopyalanacak WAV dosyası
 	Consent  bool   // kullanıcı beyanı açıkça onayladı
 	// ConsentLanguage kullanıcıya gösterilen beyanın dilidir (bkz. ConsentText);

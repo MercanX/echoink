@@ -98,6 +98,10 @@ func fakeWhisper(mode string) {
 		text = `{"offsets":{"from":0,"to":900},"text":" [Bell] [Müzik çalıyor]"}`
 	case "mixed":
 		text = `{"offsets":{"from":0,"to":500},"text":" [Bell]"},{"offsets":{"from":500,"to":900},"text":" [Not] listeyi aç, dizi[0]."}`
+	case "detect-de": // yalnız "-l auto" ile algılanan dili bildirir
+		if lang == "auto" {
+			lang = "de"
+		}
 	case "translate":
 		translate = "true"
 	case "no-translate":
@@ -212,6 +216,20 @@ func TestTranscribe(t *testing.T) {
 		t.Error("aynı metinler farklı sayıldı")
 	}
 	assertTempEmpty(t, w)
+}
+
+func TestGermanChosenOrDetected(t *testing.T) {
+	for _, lang := range []string{"de", "auto"} {
+		req := request()
+		req.Language = lang
+		res, err := setup(t, "detect-de").Transcribe(context.Background(), req)
+		if err != nil {
+			t.Fatalf("%s: %v", lang, err)
+		}
+		if res.Transcript.Language != "de" {
+			t.Errorf("%s: dil = %q", lang, res.Transcript.Language)
+		}
+	}
 }
 
 func TestTranslateOnlyWhenAsked(t *testing.T) {
@@ -460,7 +478,7 @@ func TestTranscribeRejectsBadModelsAndRequests(t *testing.T) {
 	}
 	try(".en modeli", core.KindNotReady, func(r *Request) { r.Model = "tiny.en" })
 	try("listede olmayan model", core.KindNotReady, func(r *Request) { r.Model = "large" })
-	try("desteklenmeyen dil", core.KindUsage, func(r *Request) { r.Language = "de" })
+	try("desteklenmeyen dil", core.KindUsage, func(r *Request) { r.Language = "es" })
 	try("sıfır iş parçacığı", core.KindUsage, func(r *Request) { r.Threads = 0 })
 	try("sessiz ses", core.KindInput, func(r *Request) { r.Audio.Samples = make([]float32, 16000) })
 

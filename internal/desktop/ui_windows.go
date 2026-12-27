@@ -34,8 +34,8 @@ const (
 )
 
 var (
-	speechLangs = []string{"tr", "fr", "en", "auto"}
-	voiceLangs  = speechLangs[:3]
+	speechLangs = []string{"tr", "fr", "en", "de", "auto"}
+	voiceLangs  = speechLangs[:4] // "auto" dışındakiler
 	devices     = []string{"cuda", "cpu"}
 	modes       = []string{modeHold, modeToggle}
 )

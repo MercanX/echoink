@@ -8,7 +8,7 @@ Kullanıcı, VS Code ve Codex gibi uygulamalarda uzun metni klavye yerine konuş
 ## Kapsam (hedef; hiçbiri henüz uygulanmadı)
 | Alan | Hedef |
 |---|---|
-| STT | Mikrofon veya dosyadan TR/FR/EN metin; bas-konuş ve başlat/durdur; önizleme veya otomatik yapıştırma |
+| STT | Mikrofon veya dosyadan TR/FR/EN/DE metin; bas-konuş ve başlat/durdur; önizleme veya otomatik yapıştırma |
 | TTS | UTF-8 metinden WAV; uzun metinde sıralı ve kayıpsız parçalama |
 | Ses profili | Kullanıcının kendi sesi veya açık izinli ses; ekleme, dinleme, adlandırma, silme |
 | Masaüstü | Sistem tepsisi, genel kısayollar, ayarlar, durum göstergesi |

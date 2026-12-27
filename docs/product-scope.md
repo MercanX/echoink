@@ -4,7 +4,7 @@ Durum: hedeflenen kapsam; uygulanan ve denenenler [son oturumda](session-last.md
 
 ## Konuşmadan metne (STT)
 
-1. Kullanıcı mikrofonu ve konuşma dilini seçer (TR/FR/EN veya otomatik algılama).
+1. Kullanıcı mikrofonu ve konuşma dilini seçer (TR/FR/EN/DE veya otomatik algılama).
 2. Genel kısayol ile kaydı başlatır veya durdurur; kayıt durumunu görünür şekilde izler.
 3. Ses uygun biçimde hazırlanır; Whisper motoru yerel olarak metne dönüştürür.
 4. Sonuç bir önizlemede gösterilir veya kullanıcı tarafından seçilmiş otomatik yapıştırma davranışı uygulanır.

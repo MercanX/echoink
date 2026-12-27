@@ -204,6 +204,18 @@ func TestSynthesizeKeepsWorkerAndSwitchesDevice(t *testing.T) {
 	}
 }
 
+func TestGermanIsAccepted(t *testing.T) {
+	c, r := setup(t, "ok")
+	r.Language, r.Text = "de", "Schöne Grüße."
+	if _, err := c.Synthesize(context.Background(), r); err != nil {
+		t.Fatal(err)
+	}
+	r.Language = "es"
+	if _, err := c.Synthesize(context.Background(), r); core.KindOf(err) != core.KindUsage {
+		t.Errorf("desteklenmeyen dil: %v", err)
+	}
+}
+
 func TestCrashIsReportedAndWorkerRestarts(t *testing.T) {
 	c, r := setup(t, "ok")
 	good := r.Text

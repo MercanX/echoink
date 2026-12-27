@@ -20,7 +20,7 @@ import (
 
 // Settings kalıcı ayarlardır.
 type Settings struct {
-	Language  string `json:"language"`   // "tr", "fr", "en" veya "auto"
+	Language  string `json:"language"`   // "tr", "fr", "en", "de" veya "auto"
 	STTModel  string `json:"stt_model"`  // ör. "base"
 	TTSDevice string `json:"tts_device"` // "cuda" veya "cpu"
 	Voice     string `json:"voice"`      // ses profili adı; boşsa motorun kendi sesi

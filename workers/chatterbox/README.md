@@ -68,7 +68,7 @@ Her isteğin boş olmayan, bekleyen işler arasında tek bir `id` metni ve `op` 
 |---|---|---|
 | `health` | — | `ready` (dosyalar yerinde, boyutlar doğru), `loaded`, `device`, `version`, `model_revision`, `detail` |
 | `load` | `device`: `"cpu"` (varsayılan) veya `"cuda"` | `device`, `already_loaded`; ilk yüklemede `import_seconds`, `verify_seconds`, `load_seconds`, `torch`, `threads`, GPU'da `gpu` |
-| `synthesize` | `text`, `language` (`tr`/`fr`/`en`), `output` (tam `.wav` yolu; klasör var olmalı), isteğe bağlı `voice_ref` (tam yol), `seed` (tam sayı) | `output`, `chunks`, `elapsed_seconds`, `audio_seconds`, `sample_rate`, GPU'da `vram_peak_allocated_mb`, `vram_peak_reserved_mb` |
+| `synthesize` | `text`, `language` (`tr`/`fr`/`en`/`de`), `output` (tam `.wav` yolu; klasör var olmalı), isteğe bağlı `voice_ref` (tam yol), `seed` (tam sayı) | `output`, `chunks`, `elapsed_seconds`, `audio_seconds`, `sample_rate`, GPU'da `vram_peak_allocated_mb`, `vram_peak_reserved_mb` |
 | `cancel` | `target`: iptal edilecek isteğin `id`'si | `found` |
 | `shutdown` | — | boş; süreç 0 koduyla çıkar |
 
@@ -96,7 +96,7 @@ Davranış:
 - `load` iptal edilemez; gerekirse süreç sonlandırılır. `shutdown` bekleyen ve süren üretimi iptal eder.
 - stdin kapanırsa süren üretim iptal edilir ve süreç çıkar.
 - Çıktı: 24 kHz, mono, PCM16 WAV. Motor her sese duyulmayan Perth filigranı ekler.
-- Metin 250 karakterlik parçalara cümle, yan cümle, sonra kelime sınırından bölünür; parçalar arasına 0,15 sn sessizlik konur. En çok 20.000 karakter.
+- Metin 250 karakterlik parçalara cümle, yan cümle, sonra kelime sınırından bölünür; parçalar arasına 0,15 sn sessizlik konur. En çok 20.000 karakter. `de` dilinde sıra sayısı ("am 29. Oktober") ve sık kısaltma (`Dr.`, `bzw.`, `z. B.`) noktasında cümle bitmiş sayılmaz.
 
 ## Referans ses
 

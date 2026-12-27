@@ -32,7 +32,7 @@ Bu değerler upstream dokümanından alınmıştır; Echoink'in ölçülmüş t�
 - Bağımlılıklar: https://github.com/resemble-ai/chatterbox/blob/master/pyproject.toml
 - Windows/CPU sorunu örneği: https://github.com/resemble-ai/chatterbox/issues/533
 
-Chatterbox çok dilli ses üretimi ve referans sesle klonlama sunar. Türkçe, Fransızca ve İngilizce desteklenen dil listesindedir. Kod ve model kartı MIT lisansını belirtmektedir. Çok dilli V3 modeli 500 milyon parametreli olarak tanımlanmıştır. Nano ve Turbo İngilizce seçenekleridir; Türkçe gereksinimini tek başına karşılamazlar.
+Chatterbox çok dilli ses üretimi ve referans sesle klonlama sunar. Türkçe, Fransızca, İngilizce ve Almanca desteklenen dil listesindedir. Kod ve model kartı MIT lisansını belirtmektedir. Çok dilli V3 modeli 500 milyon parametreli olarak tanımlanmıştır. Nano ve Turbo İngilizce seçenekleridir; Türkçe gereksinimini tek başına karşılamazlar.
 
 **Önemli risk:** Resmî GitHub açıklaması, Ağustos 2026 itibarıyla araştırma projesinin bakımının durdurulduğunu bildiriyor. Kullanımı yasaklanmış değildir; ancak yeni düzeltmeler ve destek garanti edilmez. Geliştirme ortamı Python 3.11/Debian 11 olarak belgelenmiştir. Windows'ta Python/PyTorch ve CPU/GPU uyumluluğu gerçek kurulumla doğrulanmalıdır. Resmî Windows desteği veya belirli donanımda çalışması doğrulanmış kabul edilemez.
 
@@ -47,3 +47,4 @@ Sabitlenen sürüm [karar kaydında](../project-decisions.md), sayılar [Lab](..
 - CPU üretimi sesten çok daha yavaştır (RTF 14–17); etkileşimli kullanım için uygunluğu proje sahibinin kararıdır.
 - Model yüklemesi `load` sırasında iptal edilemez.
 - Sayı ve tarih için ayrı bir Türkçe normalizasyon katmanı eklenmedi; telaffuz dinlenerek değerlendirilecek.
+- Almanca (2026-12-27): motorun kendi sesiyle CPU'da üretilen iki cümlelik sentetik WAV, whisper.cpp `base` ile `de` ve `auto` seçiminde `de` olarak yazıya döndü. Duman denemesidir; dinlenerek telaffuz değerlendirmesi, CUDA'da Almanca üretim ve gerçek konuşmayla WER/CER NOT RUN.

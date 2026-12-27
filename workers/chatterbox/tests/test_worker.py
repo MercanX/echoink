@@ -47,6 +47,15 @@ class SplitTextTest(unittest.TestCase):
         text = ", ".join(f"kelime{i} ve diğeri" for i in range(200)) + " " + "a" * 400 + " son"
         self.assertGreater(len(self.check(text, 80)), 10)
 
+    def test_german_ordinals_and_abbreviations_stay_together(self):
+        for first, second in (("Wir treffen uns am 29.", "Oktober."), ("Obst, z.", "B. Äpfel."), ("Das fragt Dr.", "Groß.")):
+            text = f"Schöne Grüße. {first} {second}"
+            chunks = split_text(text, len(first) + len(second) + 1, "de")
+            self.assertEqual(chunks, ["Schöne Grüße.", f"{first} {second}"])
+
+    def test_german_year_ends_a_sentence(self):
+        self.assertEqual(split_text("Es war 2026. Dann kam mehr.", 16, "de"), ["Es war 2026.", "Dann kam mehr."])
+
     def test_whitespace_only(self):
         self.assertEqual(split_text("  \n "), [])
 
@@ -124,6 +133,14 @@ class ServerTest(unittest.TestCase):
             self.assertEqual(replies["s"]["error"]["kind"], "canceled")
         self.assertFalse(os.path.exists(self.output + ".partial"))
 
+    def test_german_is_accepted(self):
+        self.start(FakeEngine())
+        self.synthesize(language="de", text="Schöne Grüße.")
+        while '"s"' not in self.writer.getvalue():
+            self.thread.join(0.01)
+        self.input.close()
+        self.assertTrue(self.finish()["s"]["ok"])
+
     def test_cancel_running_job_leaves_no_file(self):
         engine = FakeEngine(block=True)
         self.start(engine)
@@ -161,7 +178,7 @@ class ServerTest(unittest.TestCase):
         self.start(FakeEngine())
         self.input.lines.put("bozuk\n")
         self.synthesize("empty", text=" ... ")
-        self.synthesize("lang", language="de")
+        self.synthesize("lang", language="es")
         self.synthesize("relative", output="ses.wav")
         self.synthesize("ref", voice_ref=os.path.join(self.dir.name, "yok.wav"))
         self.input.put(id="x", op="bilinmeyen")

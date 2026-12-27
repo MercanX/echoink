@@ -45,12 +45,12 @@ func TestHelpAndUsageErrors(t *testing.T) {
 		{"tts", "--text", "merhaba", "--lang", "auto", "--output", "c.wav"},
 		{"tts", "--text", "merhaba", "--device", "gpu", "--output", "c.wav"},
 		{"tts", "--text", "merhaba", "--output", "c.mp3"},
-		{"stt", "--file", "a.wav", "--lang", "de"},
+		{"stt", "--file", "a.wav", "--lang", "es"},
 		{"voice", "add", "--name", "Ses", "--sample", "a.wav"}, // izin beyanı yok
 		{"voice", "add", "--name", `..\dışarı`, "--sample", "a.wav", "--consent"},
-		{"settings", "set", "--stt-model", "yok"}, {"settings", "set", "--lang", "de"}, {"doctor", "fazla"}, {"lab", "stt"},
+		{"settings", "set", "--stt-model", "yok"}, {"settings", "set", "--lang", "es"}, {"doctor", "fazla"}, {"lab", "stt"},
 		{"lab", "stt", "--file", "a.wav", "--record"},
-		{"lab", "stt", "--file", "a.wav", "--lang", "de"},
+		{"lab", "stt", "--file", "a.wav", "--lang", "es"},
 		{"lab", "stt", "--file", "a.wav", "--threads", "0"},
 		{"lab", "stt", "--file", "a.wav", "--models", "tiny.en"},
 		{"lab", "stt", "--bilinmeyen"},
@@ -64,7 +64,7 @@ func TestHelpAndUsageErrors(t *testing.T) {
 
 func TestJSONErrorsAreSingleObjectOnStdout(t *testing.T) {
 	emptyHome(t)
-	code, out, errOut := run(t, "lab", "stt", "--json", "--lang", "de", "--file", "x.wav")
+	code, out, errOut := run(t, "lab", "stt", "--json", "--lang", "es", "--file", "x.wav")
 	var v struct {
 		Error lab.ErrorInfo `json:"error"`
 	}
