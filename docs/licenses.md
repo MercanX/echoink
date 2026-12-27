@@ -74,6 +74,32 @@ Sürümlerin tam listesi ve hash'leri [requirements.lock](../workers/chatterbox/
 
 LGPL-2.1 ve GCC istisnasının metinleri açılmadı. **Tahmin:** LGPL için kitaplığın kaynağını (soxr'da yamasıyla) vermek ve kullanıcının değiştirip yeniden derleyebilmesini engellememek gerekir; statik bağlamada yalnız DLL değiştirebilmek yetmez.
 
+## Başkasına verme durumu (2026-12-27)
+
+**Hukuk görüşü değildir.** "Kanıt" depo dosyası veya birincil kaynakta görülen; "sonuç" bunlardan çıkardığımız yorumdur.
+
+| Biçim | Sonuç |
+|---|---|
+| (a) Yalnız yazıya çevirme kurulumu (küçük setup) | **Şu koşulla:** `go.txt` eklenir (betik ekliyor); Echoink için kullanım notu ve logonun hakkı netleşir. `uv.exe` yalnız seslendirme kurulumunda kullanılıyor; bu biçime konmazsa uv koşulu da kalkar |
+| (b) Seslendirme seçenekli kurulum | **Şu koşulla:** (a) + `uv.exe` pakette kalacaksa uv'nin üçüncü taraf bildirimi eklenir; alıcıya hazır sesin kime ait olduğunun bilinmediği ve model kartındaki kötüye kullanmama uyarısı söylenir |
+| (c) Her şeyi içeren çevrimdışı kit | **Engel var (eksik iş, görülen bir yasak değil):** NVIDIA dağıtım koşulları alıcıya kabul ettirilmiyor; Intel OpenMP, libuv, zlib ve "diğer paketler" lisansları doğrulanmadı; LGPL/GPL/MPL kaynakları hazır değil; `conds.pt` sesi belirsiz |
+
+### Açık satırlar: ne zaman sorun
+
+- **Yalnız biz dağıtırsak:** NVIDIA yeniden dağıtım koşulları; Intel OpenMP, libuv, zlib metinleri; LGPL, GPL (GCC istisnalı) ve MPL kaynak verme; Python ve Microsoft bildirimleri; embed içindeki OpenSSL, libffi; Python paketlerinin metinleri. Alıcı kendisi indirdiğinde bunlar için Echoink'e düşen bir yeniden dağıtım koşulu görülmedi (sonuç).
+- **Alıcı indirse de geçerli:** `conds.pt` sesinin kaynağı ve izni (dosya MIT depoda, konuşanın kim olduğu yazmıyor; [açık soru #66](https://huggingface.co/ResembleAI/chatterbox/discussions/66) yanıtsız görüldü, sabit revizyondaki [kart](https://huggingface.co/ResembleAI/chatterbox/raw/5bb1f6ee58e50c3b8d408bc82a6d3740c2db6e18/README.md) `license: mit` diyor); model kartındaki kötüye kullanmama uyarısı; NVIDIA ekran kartı için EULA koşulları. Üretilen seste Perth filigranı bulunur.
+- **Ticari sınır:** ana bileşenlerin lisanslarında ticari kullanım yasağı görülmedi. CUDA EULA ticari uygulamaya izin veriyor, kitaplıkların tek başına dağıtılmasına ve satılmasına vermiyor. Doğrulanmayan paketler için sonuç yok.
+
+### `setup.exe` içindekiler
+
+| Parça | Durum | Pakete gereken metin |
+|---|---|---|
+| Echoink EXE'leri; Go çalışma zamanı | `go.mod` içinde üçüncü taraf modül yok (kanıt); Go BSD-3 | `licenses\go.txt` (var) |
+| Betikler, worker kaynakları, manifestler | Worker `.py` dosyalarında başkasından alındığını gösteren not aramada bulunmadı; satır satır karşılaştırılmadı | Echoink'in kendi notu: `licenses\echoink.txt` (**yok, karar bekliyor**) |
+| `uv.exe` 0.11.8 | MIT veya Apache-2.0. İçine derlenenlerden [astral-pubgrub](https://github.com/astral-sh/pubgrub/blob/main/LICENSE) (lisans ana daldan görüldü) ve [option-ext](https://crates.io/api/v1/crates/option-ext/0.2.0) **MPL-2.0**; `ring`, `aws-lc-sys` de [Cargo.lock](https://raw.githubusercontent.com/astral-sh/uv/0.11.8/Cargo.lock) içinde, lisansları doğrulanmadı | `licenses\uv.txt` (var) + `licenses\uv-third-party.txt` (**yok**: tüm Rust bağımlılık bildirimleri ve MPL parçaların kaynak adresleri). Seçenek: `uv.exe` pakete konmaz, sabit SHA-256 ile resmî sürümden indirilir |
+| Logo ve simgeler (EXE içinde) | `docs/design/logo.png` dosyasından üretiliyor; görselin kimin olduğu veya hangi araçla yapıldığı kayıtlı değil | Proje sahibi hakkını doğrular |
+| Kurucu programın kendi çalıştırıcı kodu | Araç bu incelemede belli değildi | Seçilen aracın lisansı |
+
 ## Üç dağıtım durumu
 
 Betiklerin yaptığı (NOT RUN): `build-package.ps1` pakete `licenses.md`, `licenses\go.txt` ve `licenses\uv.txt` koyar. `make-offline-kit.ps1` bunlara gömülü Python'un `LICENSE.txt` dosyasını ve `site-packages` içindeki `*.dist-info` lisans ve bildirim dosyalarını ekler, bulamadıklarını `licenses\EKSIK.md` içine yazar; aşağıdaki diğer dosyaları toplamaz. Bu nedenle aşağıdaki `licenses\` adlarının çoğu öneridir ve henüz yoktur.
@@ -113,9 +139,8 @@ ZIP'in kendisi Echoink EXE'lerini (içinde Go) ve `uv.exe`'yi dağıtır. Python
 
 | Seçenek | Sonuç |
 |---|---|
-| Lisans koyma, tüm haklar saklı | Başkasına kullanma ve dağıtma izni verilmez; sonradan açık lisans verilebilir |
-| MIT | Kısa; kapalı türevlere izin verir; açık patent hükmü yok |
-| Apache-2.0 | MIT gibi izin verici; açık patent hükmü ve NOTICE düzeni var |
-| GPL-3.0 | Dağıtılan türevler de açık kalır; NVIDIA kitaplıklarıyla birlikte dağıtım ayrıca hukuki inceleme ister (tahmin) |
+| Kapalı, yalnız deneme izni | "Deneyebilirsin, başkasına verme" diyen kısa not; sonradan açık lisans verilebilir |
+| MIT | Herkes kullanır, değiştirir, dağıtır, satabilir; kısa; açık patent hükmü yok |
+| Apache-2.0 | MIT gibi serbest; ek olarak açık patent hükmü ve NOTICE düzeni |
 
-**Öneri:** dağıtım kararı verilene kadar lisans koyma. Açık kaynak yayınlanacaksa Apache-2.0. `LICENSE` dosyası oluşturulmadı.
+**Öneri:** birkaç kişilik deneme için kapalı deneme izni. `LICENSE` dosyası oluşturulmadı.

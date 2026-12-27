@@ -43,6 +43,13 @@ Sürümü, commit'i, model revizyonunu ve transitive bağımlılıkları sabitle
 Sabitlenen sürüm [karar kaydında](../project-decisions.md), sayılar [Lab](../lab.md#tts-ölçümü-2026-12-26) belgesinde, worker sözleşmesi [worker README](../../workers/chatterbox/README.md) içinde.
 
 - RTX 2060 (6 GB): TR, FR, EN ve 3 parçalı uzun metin üretildi; denenen çağrılarda çökme görülmedi.
+- Disk (2026-12-27, geliştirme makinesindeki kurulum, `du`, MiB): paketler 5140 (torch 4480; içinde `*.lib` 770, `include` 52), model 3059 (`t3` yaklaşık 2045, `s3gen` 1008), Python 21, indirilen embed ZIP'i 11, `uv-cache` 149 ek. Toplam 8380 MiB (yaklaşık 8,8 GB). `uv-cache` tek başına 5186 görünür ama dosyaları `site-packages` ile sabit bağlantılıdır; silmek yalnız yaklaşık 149 MiB açar. İndirme boyutu ölçülmedi (N/A).
+- Küçültme adayları (hiçbiri denenmedi, motor değişmez):
+  1. Kurulumdan sonra torch `*.lib` ve `include` silinir: yaklaşık 820 MiB. Risk: yalnız C++ eklentisi derlemede gerektikleri tahmin; TTS denemesi ister. İş: küçük (kurulum betiği; sabit bağlantılı önbellek kopyası da silinmeli, dosya listesi silmeden sonra yazılmalı).
+  2. Çalıştırıcı klasörüne NTFS sıkıştırması (`compact /exe:lzx`): kazanç tahminen 2 GiB veya üstü. Risk: ilk yükleme yavaşlayabilir; güncellemede yeniden uygulanır. İş: küçük, ölçüm ister.
+  3. `uv-cache` ve embed ZIP'i silinir: yaklaşık 160 MiB. Risk: sonraki güncelleme paketleri yeniden indirir. İş: çok küçük.
+  4. Model ağırlıklarını daha düşük hassasiyete çevirmek: kazanç tahminen 1–1,5 GiB (dosyadaki veri türü doğrulanmadı). Risk: ses kalitesi ve sabit SHA-256 düzeni bozulur. İş: büyük.
+  5. Kullanılmadığı sanılan CUDA DLL'lerini silmek: torch yüklenemeyebilir; önerilmez.
 - CPU: torch'un varsayılan iş parçacığı sayısıyla worker aralıklı olarak `0xC0000005` (erişim ihlali) ile kapandı. Worker CPU'da tek iş parçacığı kullanır; bu ayarda çökme görülmedi, fakat kök neden bilinmiyor. Go tarafı worker'ın her an kapanabileceğini varsaymalıdır.
 - CPU üretimi sesten çok daha yavaştır (RTF 14–17); etkileşimli kullanım için uygunluğu proje sahibinin kararıdır.
 - Model yüklemesi `load` sırasında iptal edilemez.
